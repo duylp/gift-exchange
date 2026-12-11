@@ -4,7 +4,7 @@ All SQL lives in this package; the UI calls these functions. Import the package 
 its names (`from gift_exchange.core import db; db.join_event(...)`).
 
 Modules: `connection` (connect, transactions, migrations folder), `errors`, `models`,
-`events`, `signups`, `exclusions`, `matches`, `guesses`. The schema is in `migrations/`.
+`events`, `signups`, `exclusions`, `matches`, `guesses`, `game`. The schema is in `migrations/`.
 
 Match secrecy: `matches.get_giftee` is the only function that reads the `matches` table.
 """
@@ -14,6 +14,7 @@ from gift_exchange.core.db.errors import (
     AlreadyJoined,
     DbError,
     EventClosed,
+    GameClosed,
     GuessingClosed,
     NicknameTaken,
     NotFound,
@@ -31,6 +32,15 @@ from gift_exchange.core.db.events import (
     update_event,
 )
 from gift_exchange.core.db.exclusions import add_exclusion, list_exclusions, remove_exclusion
+from gift_exchange.core.db.game import (
+    close_game,
+    count_players,
+    game_cards,
+    game_options,
+    game_progress,
+    get_game_picks,
+    save_game,
+)
 from gift_exchange.core.db.guesses import (
     close_guessing,
     count_guesses,
@@ -46,6 +56,7 @@ from gift_exchange.core.db.models import (
     SECTION_TITLES,
     THEMES,
     Event,
+    GameCard,
     Giftee,
     GuessOption,
     Participant,
@@ -74,6 +85,8 @@ __all__ = [
     "DbError",
     "Event",
     "EventClosed",
+    "GameCard",
+    "GameClosed",
     "Giftee",
     "GuessOption",
     "GuessingClosed",
@@ -86,15 +99,21 @@ __all__ = [
     "SectionKind",
     "SlugTaken",
     "add_exclusion",
+    "close_game",
     "close_guessing",
     "connect",
     "count_guesses",
     "count_participants",
+    "count_players",
     "create_event",
     "delete_event",
     "event_feasibility",
+    "game_cards",
+    "game_options",
+    "game_progress",
     "get_event",
     "get_event_by_slug",
+    "get_game_picks",
     "get_giftee",
     "get_my_guess",
     "get_participant",
@@ -109,6 +128,7 @@ __all__ = [
     "remove_exclusion",
     "remove_participant",
     "run_matching",
+    "save_game",
     "save_guess",
     "transaction",
     "update_event",

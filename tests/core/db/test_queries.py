@@ -656,3 +656,119 @@ def test_close_guessing(
         q.close_guessing(conn, event.id)
     assert q.get_my_guess(conn, event.id, dan.email) == ann.id
     assert not conn.in_transaction
+
+
+# --- guessing game --------------------------------------------------------------------
+
+
+@pytest.fixture
+def game(conn: sqlite3.Connection, event: q.Event, matched: list[q.Participant]) -> q.Event:
+    """The matched event with giftee guessing closed, so the game is open."""
+    return q.close_guessing(conn, event.id)
+
+
+def test_game_cards_show_about_answers_by_nickname(
+    conn: sqlite3.Connection, event: q.Event, matched: list[q.Participant]
+) -> None:
+    dan = matched[0]
+    cards = q.game_cards(conn, event.id, " DAN@example.com ")
+    assert [c.nickname for c in cards] == ["ann-nick", "bob-nick", "cat-nick", "dan-nick"]
+    assert [c.is_me for c in cards] == [False, False, False, True]
+    assert cards[3].target_id == dan.id
+    # Only the about section: wish and reveal answers never reach other players.
+    assert all(c.about == (("Hobbies?", "a"),) for c in cards)
+    assert "Ho ho!" not in repr(cards) and "Favourite colour?" not in repr(cards)
+    with pytest.raises(q.NotFound):
+        q.game_cards(conn, event.id, "out@example.com")
+
+
+def test_game_options_are_everyone_by_name(
+    conn: sqlite3.Connection, event: q.Event, matched: list[q.Participant]
+) -> None:
+    assert [o.name for o in q.game_options(conn, event.id)] == ["Ann", "Bob", "Cat", "Dan"]
+
+
+def test_game_opens_only_after_giftee_guessing_closes(
+    conn: sqlite3.Connection, event: q.Event, matched: list[q.Participant]
+) -> None:
+    dan, ann, _, _ = matched
+    assert not event.game_started
+    with pytest.raises(q.GameClosed, match="starts once"):
+        q.save_game(conn, event.id, dan.email, {ann.id: ann.id})
+    with pytest.raises(q.GameClosed, match="starts once"):
+        q.close_game(conn, event.id)
+    e = q.close_guessing(conn, event.id)
+    assert e.game_started and e.game_open
+
+
+def test_save_game_replaces_the_whole_game(
+    conn: sqlite3.Connection, game: q.Event, matched: list[q.Participant]
+) -> None:
+    dan, ann, cat, bob = matched
+    assert q.get_game_picks(conn, game.id, dan.email) == {}
+    q.save_game(conn, game.id, dan.email, {ann.id: cat.id, cat.id: cat.id, bob.id: None})
+    assert q.get_game_picks(conn, game.id, "Dan@Example.com") == {ann.id: cat.id, cat.id: cat.id}
+    q.save_game(conn, game.id, dan.email, {bob.id: dan.id})  # left out → cleared
+    assert q.get_game_picks(conn, game.id, dan.email) == {bob.id: dan.id}
+    assert q.get_game_picks(conn, game.id, ann.email) == {}
+    assert q.count_players(conn, game.id) == 1
+    q.save_game(conn, game.id, dan.email, {})  # everything blank: no longer counted
+    assert q.count_players(conn, game.id) == 0
+
+
+def test_any_game_guess_is_accepted(
+    conn: sqlite3.Connection, game: q.Event, matched: list[q.Participant]
+) -> None:
+    # Secrecy: saving never depends on the matches, so it can't be used to probe them.
+    for player in matched:
+        others = [p for p in matched if p.id != player.id]
+        for guessed in matched:
+            picks = {target.id: guessed.id for target in others}
+            q.save_game(conn, game.id, player.email, picks)
+            assert q.get_game_picks(conn, game.id, player.email) == picks
+
+
+def test_bad_game_saves(
+    conn: sqlite3.Connection, game: q.Event, matched: list[q.Participant]
+) -> None:
+    dan, ann, _, _ = matched
+    other = q.create_event(conn, "other", "Other", 10, QUESTIONS)
+    outsider = signup(conn, other, "eve")
+    with pytest.raises(ValueError, match="own nickname"):
+        q.save_game(conn, game.id, dan.email, {dan.id: ann.id})
+    with pytest.raises(q.NotFound):
+        q.save_game(conn, game.id, dan.email, {ann.id: outsider.id})
+    with pytest.raises(q.NotFound):
+        q.save_game(conn, game.id, dan.email, {outsider.id: ann.id})
+    with pytest.raises(q.NotFound):
+        q.save_game(conn, game.id, "out@example.com", {ann.id: ann.id})
+    assert q.count_players(conn, game.id) == 0
+    assert not conn.in_transaction
+
+
+def test_close_game_is_final(
+    conn: sqlite3.Connection, game: q.Event, matched: list[q.Participant]
+) -> None:
+    dan, ann, _, _ = matched
+    q.save_game(conn, game.id, dan.email, {ann.id: ann.id})
+    closed = q.close_game(conn, game.id)
+    assert closed.game_closed_at and closed.game_started and not closed.game_open
+    with pytest.raises(q.GameClosed, match="is closed"):
+        q.save_game(conn, game.id, dan.email, {ann.id: dan.id})
+    with pytest.raises(q.GameClosed, match="is closed"):
+        q.close_game(conn, game.id)
+    assert q.get_game_picks(conn, game.id, dan.email) == {ann.id: ann.id}
+
+
+def test_game_progress_counts_open_cards_only(
+    conn: sqlite3.Connection, game: q.Event, matched: list[q.Participant]
+) -> None:
+    dan = matched[0]
+    giftee = q.get_giftee(conn, game.id, dan.email)
+    others = [p for p in matched if p.id != dan.id]
+    open_cards = [p for p in others if p.nickname != giftee.nickname]
+    assert q.game_progress(conn, game.id, dan.email, giftee.nickname) == (0, 2)
+    # A pick for the giftee's card (not sent by the page) isn't counted.
+    giftee_card = next(p for p in others if p.nickname == giftee.nickname)
+    q.save_game(conn, game.id, dan.email, {open_cards[0].id: dan.id, giftee_card.id: dan.id})
+    assert q.game_progress(conn, game.id, dan.email, giftee.nickname) == (1, 2)

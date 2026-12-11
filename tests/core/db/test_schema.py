@@ -241,3 +241,69 @@ def test_guessing_closes_only_after_matching(db: sqlite3.Connection) -> None:
     event, _ = setup_three(db)
     with pytest.raises(sqlite3.IntegrityError, match="after matching"):
         db.execute("UPDATE events SET guesses_closed_at = 'now' WHERE id = ?", (event,))
+
+
+# --- guessing game (0003_game) --------------------------------------------------------
+
+
+def game_guess(db: sqlite3.Connection, event: int, guesser: int, target: int, guessed: int) -> None:
+    db.execute(
+        "INSERT INTO game_guesses (event_id, guesser_id, target_id, guessed_id) "
+        "VALUES (?, ?, ?, ?) ON CONFLICT (guesser_id, target_id) "
+        "DO UPDATE SET guessed_id = excluded.guessed_id",
+        (event, guesser, target, guessed),
+    )
+
+
+def close_guesses(db: sqlite3.Connection, event: int) -> None:
+    db.execute("UPDATE events SET guesses_closed_at = 'now' WHERE id = ?", (event,))
+
+
+def test_no_game_guess_until_giftee_guessing_closes(db: sqlite3.Connection) -> None:
+    event, people = setup_three(db)
+    a, b, c = people
+    with pytest.raises(sqlite3.IntegrityError, match="not open"):
+        game_guess(db, event, a, b, c)  # not matched
+    match(db, event, people)
+    with pytest.raises(sqlite3.IntegrityError, match="not open"):
+        game_guess(db, event, a, b, c)  # matched, giftee guessing still open
+    close_guesses(db, event)
+    game_guess(db, event, a, b, c)
+    game_guess(db, event, a, b, a)  # change; guessing yourself for another nickname is fine
+    game_guess(db, event, a, c, a)  # the same name twice is fine
+    rows = db.execute("SELECT target_id, guessed_id FROM game_guesses ORDER BY target_id")
+    assert [tuple(r) for r in rows] == [(b, a), (c, a)]
+
+
+def test_game_guess_not_own_nickname_and_same_event(db: sqlite3.Connection) -> None:
+    event, people = setup_three(db)
+    a, b, _ = people
+    match(db, event, people)
+    close_guesses(db, event)
+    other = add_event(db, "other")
+    outsider = join(db, other, "out@x.com", "out")
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        game_guess(db, event, a, a, b)
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        game_guess(db, event, a, b, outsider)
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        game_guess(db, event, a, outsider, b)
+
+
+def test_game_frozen_once_closed(db: sqlite3.Connection) -> None:
+    event, people = setup_three(db)
+    a, b, c = people
+    match(db, event, people)
+    with pytest.raises(sqlite3.IntegrityError, match="after giftee guessing"):
+        db.execute("UPDATE events SET game_closed_at = 'now' WHERE id = ?", (event,))
+    close_guesses(db, event)
+    game_guess(db, event, a, b, c)
+    db.execute("UPDATE events SET game_closed_at = 'now' WHERE id = ?", (event,))
+    with pytest.raises(sqlite3.IntegrityError, match="not open"):
+        game_guess(db, event, a, b, a)  # change
+    with pytest.raises(sqlite3.IntegrityError, match="not open"):
+        game_guess(db, event, b, a, c)  # new
+    with pytest.raises(sqlite3.IntegrityError, match="not open"):
+        db.execute("DELETE FROM game_guesses")
+    with pytest.raises(sqlite3.IntegrityError, match="for good"):
+        db.execute("UPDATE events SET game_closed_at = NULL WHERE id = ?", (event,))

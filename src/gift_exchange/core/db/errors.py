@@ -37,3 +37,8 @@ class QuestionsLocked(DbError):
 class GuessingClosed(DbError):
     """Giftee guesses can't be made or changed: the event isn't matched yet, or the
     organiser has closed guessing."""
+
+
+class GameClosed(DbError):
+    """Game guesses can't be made or changed: giftee guessing isn't closed yet, or the
+    organiser has closed the game."""

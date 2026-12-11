@@ -79,6 +79,7 @@ class Event:
         theme: Look of the event page, one of `THEMES`.
         guesses_closed_at: UTC ISO-8601 time the organiser closed giftee guessing, or
             None while it's open (or before matching).
+        game_closed_at: UTC ISO-8601 time the organiser closed the guessing game, or None.
     """
 
     id: int
@@ -90,6 +91,7 @@ class Event:
     matched_at: str | None
     theme: str = DEFAULT_THEME
     guesses_closed_at: str | None = None
+    game_closed_at: str | None = None
 
     @property
     def is_open(self) -> bool:
@@ -99,6 +101,16 @@ class Event:
     def guessing_open(self) -> bool:
         """True if Santas can guess their giftee now: matched, and not closed yet."""
         return self.status == "matched" and self.guesses_closed_at is None
+
+    @property
+    def game_open(self) -> bool:
+        """True if the guessing game is live: giftee guessing closed, game not closed yet."""
+        return self.guesses_closed_at is not None and self.game_closed_at is None
+
+    @property
+    def game_started(self) -> bool:
+        """True once the guessing game has opened (it may be closed since)."""
+        return self.guesses_closed_at is not None
 
     @property
     def questions(self) -> tuple[str, ...]:
@@ -144,6 +156,24 @@ class Giftee:
 
 
 @dataclass(frozen=True)
+class GameCard:
+    """One nickname in the guessing game, as a player sees it.
+
+    Attributes:
+        target_id: The participant behind the nickname. Server-side only: never send it to
+            the browser, where it would pair the nickname with a real name.
+        nickname: Their nickname.
+        about: ((question, answer), ...) from their "About you" section only.
+        is_me: True for the player's own card (always counted right, never stored).
+    """
+
+    target_id: int
+    nickname: str
+    about: tuple[tuple[str, str], ...]
+    is_me: bool
+
+
+@dataclass(frozen=True)
 class GuessOption:
     """A person a Santa can pick when guessing who their giftee really is.
 
@@ -172,6 +202,7 @@ def event_from_row(row: sqlite3.Row) -> Event:
         matched_at=row["matched_at"],
         theme=row["theme"],
         guesses_closed_at=row["guesses_closed_at"],
+        game_closed_at=row["game_closed_at"],
     )
 
 
