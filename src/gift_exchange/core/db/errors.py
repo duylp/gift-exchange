@@ -42,3 +42,8 @@ class GuessingClosed(DbError):
 class GameClosed(DbError):
     """Game guesses can't be made or changed: giftee guessing isn't closed yet, or the
     organiser has closed the game."""
+
+
+class RevealNotReady(DbError):
+    """The party reveal can't run yet: the guessing game isn't closed, or the reveal
+    hasn't been started."""

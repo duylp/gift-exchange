@@ -1,7 +1,8 @@
 """Matching: feasibility, drawing the matches, and the giftee lookup.
 
-Match secrecy: `get_giftee` is the only function that reads the `matches` table, and it
-only answers "who does this user give to". Do not add a function that lists matches.
+Match secrecy: `get_giftee` reads the `matches` table only to answer "who does this user
+give to". The party reveal (`reveal.py`) is the only other reader. Do not add a function
+that lists matches.
 """
 
 import json
@@ -65,7 +66,7 @@ def run_matching(conn: sqlite3.Connection, event_id: int, rng: random.Random | N
 
 
 def get_giftee(conn: sqlite3.Connection, event_id: int, email: str) -> Giftee | None:
-    """Who this person gives a gift to. The only function that reads matches.
+    """Who this person gives a gift to (the only reader of matches besides the reveal).
 
     Args:
         conn: Database connection.

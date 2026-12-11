@@ -4,9 +4,10 @@ All SQL lives in this package; the UI calls these functions. Import the package 
 its names (`from gift_exchange.core import db; db.join_event(...)`).
 
 Modules: `connection` (connect, transactions, migrations folder), `errors`, `models`,
-`events`, `signups`, `exclusions`, `matches`, `guesses`, `game`. The schema is in `migrations/`.
+`events`, `signups`, `exclusions`, `matches`, `guesses`, `game`, `reveal`. The schema is in `migrations/`.
 
-Match secrecy: `matches.get_giftee` is the only function that reads the `matches` table.
+Match secrecy: only `matches.get_giftee` and the party reveal (`reveal`, one card at a
+time) read the `matches` table.
 """
 
 from gift_exchange.core.db.connection import MIGRATIONS_DIR, connect, transaction
@@ -20,6 +21,7 @@ from gift_exchange.core.db.errors import (
     NotFound,
     QuestionsChanged,
     QuestionsLocked,
+    RevealNotReady,
     SlugTaken,
 )
 from gift_exchange.core.db.events import (
@@ -60,10 +62,18 @@ from gift_exchange.core.db.models import (
     Giftee,
     GuessOption,
     Participant,
+    RevealCard,
+    RevealKind,
     Section,
     SectionKind,
     make_sections,
     pair_answers,
+)
+from gift_exchange.core.db.reveal import (
+    move_reveal,
+    restart_reveal,
+    reveal_card,
+    start_reveal,
 )
 from gift_exchange.core.db.signups import (
     count_participants,
@@ -95,6 +105,9 @@ __all__ = [
     "Participant",
     "QuestionsChanged",
     "QuestionsLocked",
+    "RevealCard",
+    "RevealKind",
+    "RevealNotReady",
     "Section",
     "SectionKind",
     "SlugTaken",
@@ -124,12 +137,16 @@ __all__ = [
     "list_exclusions",
     "list_participants",
     "make_sections",
+    "move_reveal",
     "pair_answers",
     "remove_exclusion",
     "remove_participant",
+    "restart_reveal",
+    "reveal_card",
     "run_matching",
     "save_game",
     "save_guess",
+    "start_reveal",
     "transaction",
     "update_event",
     "update_signup",

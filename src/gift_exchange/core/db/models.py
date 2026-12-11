@@ -80,6 +80,8 @@ class Event:
         guesses_closed_at: UTC ISO-8601 time the organiser closed giftee guessing, or
             None while it's open (or before matching).
         game_closed_at: UTC ISO-8601 time the organiser closed the guessing game, or None.
+        reveal_step: Which party-reveal card is on screen (0 = first), or None before the
+            reveal starts.
     """
 
     id: int
@@ -92,6 +94,7 @@ class Event:
     theme: str = DEFAULT_THEME
     guesses_closed_at: str | None = None
     game_closed_at: str | None = None
+    reveal_step: int | None = None
 
     @property
     def is_open(self) -> bool:
@@ -106,6 +109,11 @@ class Event:
     def game_open(self) -> bool:
         """True if the guessing game is live: giftee guessing closed, game not closed yet."""
         return self.guesses_closed_at is not None and self.game_closed_at is None
+
+    @property
+    def reveal_started(self) -> bool:
+        """True once the organiser has started the party reveal."""
+        return self.reveal_step is not None
 
     @property
     def game_started(self) -> bool:
@@ -173,6 +181,62 @@ class GameCard:
     is_me: bool
 
 
+RevealKind = Literal["intro", "turn", "guess", "who", "wish", "handover", "loop", "scores"]
+"""What a party-reveal card shows. Per gift, in order: turn (Santa + giftee's nickname and
+"About you"), guess (Santa's giftee guess), who (the giftee's real name), wish (Santa
+explains the gift, with the giftee's wish answers), handover (say/pose lines)."""
+
+
+@dataclass(frozen=True)
+class RevealCard:
+    """The one party-reveal card on screen now. Fields a kind doesn't use stay empty.
+
+    Attributes:
+        kind: What the card shows (see `RevealKind`).
+        step: This card's position (0 = first).
+        total: How many cards the reveal has.
+        gift: 1-based number of the gift this card is about (gift cards only).
+        gifts: How many gifts there are (one per participant).
+        santa: The giver's real name.
+        giftee: The receiver's real name.
+        nickname: The receiver's nickname.
+        about: The receiver's "About you" (question, answer) pairs (turn card).
+        wish: The receiver's "Your wish gift" (question, answer) pairs (wish card).
+        guess: The real name the Santa guessed for their giftee, or None (no guess).
+        guess_right: Whether that guess was right.
+        players_right: How many participants (other than the giftee) picked the giftee
+            right: the Santa by their giftee guess, everyone else in the game.
+        players: How many could have (everyone but the giftee).
+        santa_lines: (label, answer) pairs the giftee wrote for their Santa: "say"/"pose"
+            for the standard reveal questions, else the question text.
+        giftee_lines: (label, answer) pairs the Santa wrote for their giftee, likewise.
+        next_santa: Who starts the next loop (loop card).
+        scores: (rank, name, score) for everyone, best first; ties share a rank
+            (scores card).
+        max_score: The best possible score (one per participant).
+    """
+
+    kind: RevealKind
+    step: int
+    total: int
+    gifts: int
+    gift: int | None = None
+    santa: str = ""
+    giftee: str = ""
+    nickname: str = ""
+    about: tuple[tuple[str, str], ...] = ()
+    wish: tuple[tuple[str, str], ...] = ()
+    guess: str | None = None
+    guess_right: bool = False
+    players_right: int = 0
+    players: int = 0
+    santa_lines: tuple[tuple[str, str], ...] = ()
+    giftee_lines: tuple[tuple[str, str], ...] = ()
+    next_santa: str = ""
+    scores: tuple[tuple[int, str, int], ...] = ()
+    max_score: int = 0
+
+
 @dataclass(frozen=True)
 class GuessOption:
     """A person a Santa can pick when guessing who their giftee really is.
@@ -203,6 +267,7 @@ def event_from_row(row: sqlite3.Row) -> Event:
         theme=row["theme"],
         guesses_closed_at=row["guesses_closed_at"],
         game_closed_at=row["game_closed_at"],
+        reveal_step=row["reveal_step"],
     )
 
 

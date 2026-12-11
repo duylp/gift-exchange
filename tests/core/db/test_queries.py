@@ -290,7 +290,8 @@ READS_MATCHES = re.compile(r"\b(from|join)\s+[\"`\[]?matches\b", re.IGNORECASE)
 
 
 def test_only_get_giftee_reads_matches() -> None:
-    # Secrecy guard: no Python code in the app except get_giftee may read the matches table.
+    # Secrecy guard: no Python code in the app except get_giftee and the party reveal (one
+    # card at a time) may read the matches table.
     # Scans every module under src/ as whole text (queries may span lines), ignoring case
     # and identifier quotes, for FROM/JOIN matches.
     from pathlib import Path
@@ -303,7 +304,10 @@ def test_only_get_giftee_reads_matches() -> None:
         for path in sorted(src.rglob("*.py"))
         for m in READS_MATCHES.finditer(path.read_text())
     ]
-    assert readers == [("gift_exchange/core/db/matches.py", "JOIN matches")]
+    assert readers == [
+        ("gift_exchange/core/db/matches.py", "JOIN matches"),
+        ("gift_exchange/core/db/reveal.py", "FROM matches"),
+    ]
 
 
 def test_secrecy_guard_catches_other_spellings() -> None:
