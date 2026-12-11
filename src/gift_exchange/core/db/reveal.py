@@ -216,11 +216,11 @@ def _cards(conn: sqlite3.Connection, event: Event) -> list[RevealCard]:
             add("standings", **base, scores=ranked(gained))
 
     add("scores", scores=ranked({}))
-    first = conn.execute(
-        "SELECT id FROM participants WHERE event_id = ? ORDER BY created_at, id LIMIT 1",
+    last = conn.execute(
+        "SELECT id FROM participants WHERE event_id = ? ORDER BY created_at DESC, id DESC LIMIT 1",
         (event.id,),
     ).fetchone()["id"]
-    add("awards", awards=_awards(people, assignment, giftee_guesses, pick, first))
+    add("awards", awards=_awards(people, assignment, giftee_guesses, pick, last))
     return cards
 
 
@@ -229,7 +229,7 @@ def _awards(
     assignment: dict[int, int],
     giftee_guesses: dict[int, int],
     pick: Callable[[int, int], int | None],
-    first: int,
+    last: int,
 ) -> tuple[tuple[str, str, str], ...]:
     """The fun awards for the last card: (title, winner, detail) each.
 
@@ -291,7 +291,7 @@ def _awards(
     else:
         intuition = who(santas, most=5)
     awards.append(("🎯 Santa's Intuition", intuition, knew))
-    awards.append(("⏰ Early Bird", people[first].name, "first to sign up"))
+    awards.append(("🐢 Fashionably Late", people[last].name, "last to sign up"))
     return tuple(awards)
 
 

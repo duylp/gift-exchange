@@ -222,7 +222,7 @@ def test_awards(conn: sqlite3.Connection) -> None:
     # Pairs: Ann & Bob 2 (Cat, Dan), Ann & Cat 2 (Bob, Dan), Ann & Dan 1 (Bob).
     assert awards["👯 Twins"] == ("Ann & Bob · Ann & Cat", "mixed up with each other 2 times")
     assert awards["🎯 Santa's Intuition"] == ("Ann & Cat", "2 of 4 Santas guessed their giftee")
-    assert awards["⏰ Early Bird"] == ("Ann", "first to sign up")
+    assert awards["🐢 Fashionably Late"] == ("Dan", "last to sign up")
 
 
 def test_awards_skip_what_singles_nobody_out(conn: sqlite3.Connection) -> None:
@@ -234,6 +234,6 @@ def test_awards_skip_what_singles_nobody_out(conn: sqlite3.Connection) -> None:
     q.close_guessing(conn, event.id)
     q.close_game(conn, event.id)
     titles = [title for title, _, _ in walk(conn, event)[-1].awards]
-    assert titles == ["🎯 Santa's Intuition", "⏰ Early Bird"]
+    assert titles == ["🎯 Santa's Intuition", "🐢 Fashionably Late"]
     awards = walk(conn, event)[-1].awards
     assert awards[0][1:] == ("Nobody 🙈", "0 of 3 Santas guessed their giftee")
