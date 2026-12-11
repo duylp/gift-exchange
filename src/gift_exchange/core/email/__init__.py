@@ -3,7 +3,7 @@
 Plain Python: no NiceGUI imports.
 """
 
-from gift_exchange.core.email.messages import login_email
+from gift_exchange.core.email.messages import game_started_email, login_email
 from gift_exchange.core.email.senders import (
     ConsoleSender,
     Email,
@@ -11,6 +11,7 @@ from gift_exchange.core.email.senders import (
     EmailSender,
     ResendSender,
     make_sender,
+    send_each,
 )
 
 __all__ = [
@@ -19,6 +20,8 @@ __all__ = [
     "EmailError",
     "EmailSender",
     "ResendSender",
+    "game_started_email",
     "login_email",
     "make_sender",
+    "send_each",
 ]

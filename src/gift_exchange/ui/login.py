@@ -36,7 +36,8 @@ _LINK_ERRORS = {
 
 
 @functools.cache
-def _sender() -> EmailSender:
+def email_sender() -> EmailSender:
+    """The app's email sender (prints in dev, Resend in production), made once."""
     s = get_settings()
     return make_sender(s.dev, s.resend_api_key, s.email_from)
 
@@ -127,7 +128,7 @@ def login_form(next_path: str) -> None:
         button.disable()
         button.props("loading")
         try:
-            await _sender().send(login_email(email, link))
+            await email_sender().send(login_email(email, link))
         except EmailError:
             log.exception("Login email to %s failed", email)
             _cooldown.forget(email)  # nothing was sent, so let them retry right away

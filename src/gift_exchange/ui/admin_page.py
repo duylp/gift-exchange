@@ -15,10 +15,11 @@ from nicegui import ui
 
 from gift_exchange.config import get_settings
 from gift_exchange.core import db
+from gift_exchange.core.email import game_started_email, send_each
 from gift_exchange.core.matching import MatchingError, Verdict
 from gift_exchange.ui.dbconn import open_db
 from gift_exchange.ui.layout import local_date_label, page_frame
-from gift_exchange.ui.login import login_url
+from gift_exchange.ui.login import email_sender, login_url
 from gift_exchange.ui.session import current_admin, current_email
 from gift_exchange.ui.themes import theme_options
 
@@ -180,7 +181,7 @@ def admin_event(slug: str, request: Request) -> RedirectResponse | None:
 
         if not event.is_open:
             _section("Guesses")
-            _guesses(event, guesses, len(people), reload)
+            _guesses(event, guesses, [p.email for p in people], reload)
             if event.game_started:
                 _game(event, players, len(people), reload)
 
@@ -394,11 +395,13 @@ def _draw(
         ui.label("Fix the problem above to enable the draw.").classes("text-xs text-gray-500 -mt-2")
 
 
-def _guesses(event: db.Event, guessed: int, people: int, reload) -> None:
+def _guesses(event: db.Event, guessed: int, emails: list[str], reload) -> None:
     """How many Santas have guessed their giftee, and the button to close guessing.
 
-    Only the count: never who guessed whom (the admin may be a participant too).
+    Closing guessing opens the guessing game and emails everyone about it. Only the
+    count: never who guessed whom (the admin may be a participant too).
     """
+    people = len(emails)
     ui.label(f"{guessed} of {people} have guessed who their giftee is.")
     if not event.guessing_open:
         local_date_label("🔒 Guessing closed on {date}.", event.guesses_closed_at).classes(
@@ -409,7 +412,8 @@ def _guesses(event: db.Event, guessed: int, people: int, reload) -> None:
     async def close() -> None:
         if not await _confirm(
             f"Close guessing? {guessed} of {people} have guessed. Nobody can guess or "
-            "change their guess after this, and the guessing game opens for everyone.",
+            "change their guess after this. The guessing game opens and everyone gets an "
+            "email about it.",
             "Close guesses",
             danger=True,
         ):
@@ -420,10 +424,22 @@ def _guesses(event: db.Event, guessed: int, people: int, reload) -> None:
         except db.DbError as exc:
             ui.notify(str(exc), type="negative")
             return
+        button.disable()
+        button.props("loading")
+        ui.notify(f"Guessing closed. Emailing {people} people…")
+        link = f"{get_settings().base_url}/e/{event.slug}"
+        failed = await send_each(email_sender(), [game_started_email(e, link) for e in emails])
+        if failed:
+            await _tell(
+                f"The game is open. Emailed {people - len(failed)} of {people}; couldn't reach "
+                f"{', '.join(failed)}. Let them know yourself."
+            )
+        else:
+            await _tell(f"The game is open, and all {people} people have been emailed. 🎉")
         reload()
 
-    ui.button("Close guesses", on_click=close).props("outline").classes("w-full")
-    ui.label("This also opens the guessing game for everyone.").classes(
+    button = ui.button("Close guesses", on_click=close).props("outline").classes("w-full")
+    ui.label("This also opens the guessing game and emails everyone.").classes(
         "text-xs text-gray-500 -mt-2"
     )
 
@@ -631,6 +647,16 @@ async def _confirm(message: str, ok_label: str, danger: bool = False) -> bool:
     result = await dialog
     dialog.delete()
     return bool(result)
+
+
+async def _tell(message: str) -> None:
+    """Show a message in a dialog and wait until it's dismissed."""
+    with ui.dialog() as dialog, ui.card():
+        ui.label(message)
+        with ui.row().classes("w-full justify-end"):
+            ui.button("OK", on_click=lambda: dialog.submit(None))
+    await dialog
+    dialog.delete()
 
 
 def _section(title: str) -> None:

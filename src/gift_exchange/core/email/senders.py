@@ -1,6 +1,8 @@
 """Ways to send an email: print it (development) or send it through Resend (production)."""
 
+import asyncio
 import logging
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -111,3 +113,36 @@ def make_sender(dev: bool, resend_api_key: str, email_from: str) -> EmailSender:
     if dev:
         return ConsoleSender()
     return ResendSender(resend_api_key, email_from)
+
+
+SEND_PAUSE = 0.6
+"""Seconds between emails in `send_each`: Resend allows about 2 requests a second."""
+
+
+async def send_each(
+    sender: EmailSender,
+    emails: Sequence[Email],
+    pause: float = SEND_PAUSE,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> list[str]:
+    """Send several emails one at a time, carrying on past failures.
+
+    Args:
+        sender: Where to send them.
+        emails: The emails, one per recipient (nobody sees the other addresses).
+        pause: Seconds to wait between sends, to stay under the provider's rate limit.
+        sleep: Async sleep function (tests pass a fake).
+
+    Returns:
+        The addresses that failed (logged), in order; empty if all were sent.
+    """
+    failed = []
+    for i, email in enumerate(emails):
+        if i:
+            await sleep(pause)
+        try:
+            await sender.send(email)
+        except EmailError:
+            log.exception("Email %r to %s failed", email.subject, email.to)
+            failed.append(email.to)
+    return failed

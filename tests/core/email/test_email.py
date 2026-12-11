@@ -6,10 +6,13 @@ import pytest
 
 from gift_exchange.core.email import (
     ConsoleSender,
+    Email,
     EmailError,
     ResendSender,
+    game_started_email,
     login_email,
     make_sender,
+    send_each,
 )
 
 LINK = "https://santa.example/auth?token=abc&next=%2Fe%2Fxmas-2026"
@@ -83,3 +86,37 @@ def test_make_sender() -> None:
 def test_resend_success_with_non_json_reply_is_fine() -> None:
     transport = httpx.MockTransport(lambda r: httpx.Response(200, text="OK"))
     asyncio.run(ResendSender("k", "s@x", transport=transport).send(login_email("a@x.com", LINK)))
+
+
+def test_game_started_email_links_the_event_page_and_is_impersonal() -> None:
+    link = "https://santa.example/e/xmas-2026"
+    email = game_started_email("ann@example.com", link)
+    assert email.to == "ann@example.com"
+    assert email.subject == "🕵️ The guessing game is live!"
+    assert link in email.text and f'href="{link}"' in email.html
+    assert "/game" not in email.text  # the event page, which links to the game
+    assert game_started_email("bob@example.com", link).text == email.text  # same for all
+
+
+class _FlakySender:
+    def __init__(self, bad: set[str]) -> None:
+        self.bad, self.sent = bad, []
+
+    async def send(self, email: Email) -> None:
+        if email.to in self.bad:
+            raise EmailError("nope")
+        self.sent.append(email.to)
+
+
+def test_send_each_pauses_between_and_carries_on_past_failures() -> None:
+    sender = _FlakySender({"b@x.com"})
+    pauses: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        pauses.append(seconds)
+
+    emails = [game_started_email(f"{n}@x.com", "https://x/e/s") for n in "abc"]
+    failed = asyncio.run(send_each(sender, emails, pause=0.5, sleep=fake_sleep))
+    assert failed == ["b@x.com"]
+    assert sender.sent == ["a@x.com", "c@x.com"]
+    assert pauses == [0.5, 0.5]  # between sends, not before the first
