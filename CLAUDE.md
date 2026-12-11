@@ -41,19 +41,21 @@ Nobody can see who got whom in the app, organiser included. Matches aren't encry
   - Feasibility, live on the admin page: anyone with < 2 allowed people → impossible (named); everyone with ≥ n/2 allowed → guaranteed (Dirac); couples-only with n ≥ 4 → guaranteed; otherwise "probably impossible" if the cap is hit.
   - Takes an `rng`: seeded in tests, `random.SystemRandom` in production.
 - **Giftee guesses** (`core/db/guesses.py`): after matching, each Santa picks which participant (real names, everyone but themselves) is behind their giftee's nickname. Changeable until the admin presses **Close guesses** (final). Only the guesser sees their guess; the admin sees a count. Any other participant is accepted and correctness is never checked, so guesses can't probe the matches.
+- **Guessing game** (`core/db/game.py`, `/e/<slug>/game`): opens when the admin presses **Close guesses**, locks at **Close game** (final, just before the reveal). Everyone sees every participant's nickname with their "About you" answers only (A–Z by nickname) and picks a real name for each; any name, themselves included, any number of times; blanks allowed. Their own card is locked and always counts as right (not stored); their giftee's card shows their locked giftee guess (the page finds it via `get_giftee`). One Save for the whole game. Nothing checks picks before the reveal; the admin sees only a count. Core can't refuse a game pick for the giftee (that needs `matches`), so reveal scoring must ignore it and use the giftee guess. Participant IDs never reach the browser (dropdowns send positions).
 
 ## Pages
 - Every page builds inside `ui/layout.py:page_frame()`.
 - **Home** `/` (`ui/pages.py`): login form, or the events this email joined plus an Organiser section for admins. Never lists events the person hasn't joined.
 - **Event** `/e/<slug>` (`ui/event_page.py`): state worked out from the DB on every load: login / sign-up / "you're in" (edit with `?edit=true`) / giftee + guess card / closed. Shows only a participant count publicly, plus "How it works". After any change it navigates to itself.
-- **Admin** `/admin`, `/admin/e/<slug>` (`ui/admin_page.py`): events, create form, settings, people, exclusions, feasibility, run matching, guess count + Close guesses, delete (open events only).
+- **Game** `/e/<slug>/game` (`ui/game_page.py`): the guessing game; linked from a banner at the top of the event page once giftee guesses are closed. Saving stays on the page (with a leave warning while unsaved).
+- **Admin** `/admin`, `/admin/e/<slug>` (`ui/admin_page.py`): events, create form, settings, people, exclusions, feasibility, run matching, guess count + Close guesses, game count + Close game, delete (open events only).
 
 ## Roadmap
-- **Next (stretch):** big-screen party reveal: organiser clicks through pairs, with say-this prompts from the hidden section and guess scoring.
+- **Next (stretch):** big-screen party reveal: organiser clicks through pairs, with say-this prompts from the reveal section, giftee-guess and game scoring.
 - **Later:** anonymous Santa↔giftee chat, wishlist, copy questions from last year, auto last-year exclusions, R2 backups, CI.
 
 ## Data model
-Schema in `src/gift_exchange/core/db/migrations/`. Tables: events, participants, exclusions, matches, guesses.
+Schema in `src/gift_exchange/core/db/migrations/`. Tables: events, participants, exclusions, matches, guesses, game_guesses.
 - After matching, DB triggers block joins, sign-up edits, exclusion and budget changes, and deleting participants or the event. Title and theme stay editable.
 - Deleting an event is a soft delete (`events.deleted_at`): every query ignores it, nothing is erased, and the slug stays taken. Restore by hand.
 - Same-event integrity via composite FKs `(event_id, participant id)`; exclusions are stored once per pair with `a_id < b_id`.

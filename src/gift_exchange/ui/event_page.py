@@ -4,7 +4,8 @@ States (worked out fresh from the database on every load):
   A. not logged in                → welcome + login form
   B. logged in, not joined, open  → sign-up form   (also C's "edit" mode: ?edit=1)
   C. joined, event open           → "you're in" + answers + edit button
-  D. joined, event matched        → your giftee + guess who they really are
+  D. joined, event matched        → your giftee + guess who they really are (plus a
+                                     banner for the guessing game, /e/<slug>/game)
   E. not joined, event matched    → sign-ups closed
 After any change the page navigates to itself, so it always shows what the database says.
 """
@@ -49,14 +50,18 @@ def event_page(slug: str, request: Request, edit: bool = False) -> None:
         count = db.count_participants(conn, event.id)
         me = _my_signup(conn, event.id, email)
         giftee = db.get_giftee(conn, event.id, email) if email and not event.is_open else None
-        options, my_guess = [], None
+        options, my_guess, progress = [], None, None
         if giftee is not None:
             options = db.guess_options(conn, event.id, email)
             my_guess = db.get_my_guess(conn, event.id, email)
+            if event.game_started:
+                progress = db.game_progress(conn, event.id, email, giftee.nickname)
 
     ui.page_title(event.title)
     with page_frame(theme=event.theme):
         _header(event, count)
+        if progress is not None:
+            _game_banner(event, *progress)
         _how_it_works(event)
         if email is None:
             _welcome(event)
@@ -71,6 +76,22 @@ def event_page(slug: str, request: Request, edit: bool = False) -> None:
             _closed()
         if email:
             account_footer(email)
+
+
+def _game_banner(event: db.Event, picked: int, total: int) -> None:
+    """Link to the guessing game, once giftee guesses are closed."""
+    game = f"/e/{event.slug}/game"
+    with ui.card().classes("w-full bg-amber-50").props("flat bordered"):
+        if event.game_open:
+            ui.label("🕵️ The guessing game is live!").classes("text-lg font-semibold")
+            ui.label("Who's behind each nickname?").classes("-mt-3")
+            with ui.row().classes("w-full items-center justify-between no-wrap"):
+                done = f"You've picked {picked} of {total}." if picked else "Not started yet."
+                ui.label(done).classes("text-sm")
+                ui.button("Play →", on_click=lambda: ui.navigate.to(game))
+        else:
+            ui.label("🔒 The guessing game is closed. Scores at the party!")
+            ui.link("See my guesses", game).classes("text-sm -mt-3")
 
 
 # --- states ------------------------------------------------------------------------------

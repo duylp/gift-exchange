@@ -149,6 +149,7 @@ def admin_event(slug: str, request: Request) -> RedirectResponse | None:
         exclusions = db.list_exclusions(conn, event.id)
         feasibility = db.event_feasibility(conn, event.id)
         guesses = 0 if event.is_open else db.count_guesses(conn, event.id)
+        players = db.count_players(conn, event.id) if event.game_started else 0
 
     names = {p.id: p.name for p in people}
     here = f"/admin/e/{event.slug}"
@@ -180,6 +181,8 @@ def admin_event(slug: str, request: Request) -> RedirectResponse | None:
         if not event.is_open:
             _section("Guesses")
             _guesses(event, guesses, len(people), reload)
+            if event.game_started:
+                _game(event, players, len(people), reload)
 
         if event.is_open:
             _section("Danger zone")
@@ -406,7 +409,7 @@ def _guesses(event: db.Event, guessed: int, people: int, reload) -> None:
     async def close() -> None:
         if not await _confirm(
             f"Close guessing? {guessed} of {people} have guessed. Nobody can guess or "
-            "change their guess after this.",
+            "change their guess after this, and the guessing game opens for everyone.",
             "Close guesses",
             danger=True,
         ):
@@ -420,7 +423,9 @@ def _guesses(event: db.Event, guessed: int, people: int, reload) -> None:
         reload()
 
     ui.button("Close guesses", on_click=close).props("outline").classes("w-full")
-    ui.label("Do this at the party, just before the reveal.").classes("text-xs text-gray-500 -mt-2")
+    ui.label("This also opens the guessing game for everyone.").classes(
+        "text-xs text-gray-500 -mt-2"
+    )
 
 
 def _delete_button(event: db.Event) -> None:
@@ -441,6 +446,38 @@ def _delete_button(event: db.Event) -> None:
         ui.navigate.to("/admin")
 
     ui.button("Delete event", on_click=delete).props("flat color=negative")
+
+
+def _game(event: db.Event, players: int, people: int, reload) -> None:
+    """How many people have picked a name in the guessing game, and the button to close it.
+
+    Only the count: never anyone's guesses (the admin may be a participant too).
+    """
+    ui.label(f"Guessing game: {players} of {people} have picked a name.").classes("mt-2")
+    if not event.game_open:
+        local_date_label("🔒 Game closed on {date}.", event.game_closed_at).classes(
+            "text-sm text-gray-500"
+        )
+        return
+
+    async def close() -> None:
+        if not await _confirm(
+            f"Close the guessing game? {players} of {people} have picked a name. Nobody can "
+            "change their game guesses after this.",
+            "Close game",
+            danger=True,
+        ):
+            return
+        try:
+            with open_db() as conn:
+                db.close_game(conn, event.id)
+        except db.DbError as exc:
+            ui.notify(str(exc), type="negative")
+            return
+        reload()
+
+    ui.button("Close game", on_click=close).props("outline").classes("w-full")
+    ui.label("Do this at the party, just before the reveal.").classes("text-xs text-gray-500 -mt-2")
 
 
 # --- clue questions ---------------------------------------------------------------------------
