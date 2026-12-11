@@ -161,18 +161,30 @@ def game_progress(
     return len(set(picks) - locked), len(cards) - len(locked)
 
 
-def count_players(conn: sqlite3.Connection, event_id: int) -> int:
-    """How many people have a saved pick for at least one card (organiser view: a number).
+def count_finished_players(conn: sqlite3.Connection, event_id: int) -> int:
+    """How many people have picked a name for every card they can (organiser view: a
+    number only).
+
+    A player has one card per other participant except their giftee's, which shows their
+    giftee guess instead; the game page never saves a pick for it. So a finished player
+    has (participants - 2) saved picks.
 
     Args:
         conn: Database connection.
         event_id: The event.
 
     Returns:
-        The number of participants with a saved game guess.
+        The number of participants with every open card picked.
     """
     return conn.execute(
-        "SELECT COUNT(DISTINCT guesser_id) FROM game_guesses WHERE event_id = ?", (event_id,)
+        """
+        SELECT COUNT(*) FROM (
+            SELECT guesser_id FROM game_guesses WHERE event_id = ?
+            GROUP BY guesser_id
+            HAVING COUNT(*) >= (SELECT COUNT(*) FROM participants WHERE event_id = ?) - 2
+        )
+        """,
+        (event_id, event_id),
     ).fetchone()[0]
 
 

@@ -150,7 +150,7 @@ def admin_event(slug: str, request: Request) -> RedirectResponse | None:
         exclusions = db.list_exclusions(conn, event.id)
         feasibility = db.event_feasibility(conn, event.id)
         guesses = 0 if event.is_open else db.count_guesses(conn, event.id)
-        players = db.count_players(conn, event.id) if event.game_started else 0
+        players = db.count_finished_players(conn, event.id) if event.game_started else 0
 
     names = {p.id: p.name for p in people}
     here = f"/admin/e/{event.slug}"
@@ -465,11 +465,11 @@ def _delete_button(event: db.Event) -> None:
 
 
 def _game(event: db.Event, players: int, people: int, reload) -> None:
-    """How many people have picked a name in the guessing game, and the button to close it.
+    """How many people have finished the guessing game, and the button to close it.
 
     Only the count: never anyone's guesses (the admin may be a participant too).
     """
-    ui.label(f"Guessing game: {players} of {people} have picked a name.").classes("mt-2")
+    ui.label(f"Guessing game: {players} of {people} have guessed everyone.").classes("mt-2")
     if not event.game_open:
         local_date_label("🔒 Game closed on {date}.", event.game_closed_at).classes(
             "text-sm text-gray-500"
@@ -485,7 +485,7 @@ def _game(event: db.Event, players: int, people: int, reload) -> None:
 
     async def close() -> None:
         if not await confirm(
-            f"Close the guessing game? {players} of {people} have picked a name. Nobody can "
+            f"Close the guessing game? {players} of {people} have guessed everyone. Nobody can "
             "change their game guesses after this.",
             "Close game",
             danger=True,

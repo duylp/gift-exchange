@@ -36,7 +36,7 @@ from gift_exchange.core.db.events import (
 from gift_exchange.core.db.exclusions import add_exclusion, list_exclusions, remove_exclusion
 from gift_exchange.core.db.game import (
     close_game,
-    count_players,
+    count_finished_players,
     game_cards,
     game_options,
     game_progress,
@@ -121,9 +121,9 @@ __all__ = [
     "close_game",
     "close_guessing",
     "connect",
+    "count_finished_players",
     "count_guesses",
     "count_participants",
-    "count_players",
     "create_event",
     "delete_event",
     "event_feasibility",

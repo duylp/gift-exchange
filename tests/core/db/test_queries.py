@@ -712,12 +712,14 @@ def test_save_game_replaces_the_whole_game(
     assert q.get_game_picks(conn, game.id, dan.email) == {}
     q.save_game(conn, game.id, dan.email, {ann.id: cat.id, cat.id: cat.id, bob.id: None})
     assert q.get_game_picks(conn, game.id, "Dan@Example.com") == {ann.id: cat.id, cat.id: cat.id}
+    # 4 people: each has 2 open cards (not their own, not their giftee's). Dan picked 2.
+    assert q.count_finished_players(conn, game.id) == 1
     q.save_game(conn, game.id, dan.email, {bob.id: dan.id})  # left out → cleared
     assert q.get_game_picks(conn, game.id, dan.email) == {bob.id: dan.id}
     assert q.get_game_picks(conn, game.id, ann.email) == {}
-    assert q.count_players(conn, game.id) == 1
-    q.save_game(conn, game.id, dan.email, {})  # everything blank: no longer counted
-    assert q.count_players(conn, game.id) == 0
+    assert q.count_finished_players(conn, game.id) == 0  # 1 of 2: not finished
+    q.save_game(conn, game.id, dan.email, {})  # everything blank
+    assert q.count_finished_players(conn, game.id) == 0
 
 
 def test_any_game_guess_is_accepted(
@@ -746,7 +748,7 @@ def test_bad_game_saves(
         q.save_game(conn, game.id, dan.email, {outsider.id: ann.id})
     with pytest.raises(q.NotFound):
         q.save_game(conn, game.id, "out@example.com", {ann.id: ann.id})
-    assert q.count_players(conn, game.id) == 0
+    assert q.count_finished_players(conn, game.id) == 0
     assert not conn.in_transaction
 
 
