@@ -3,7 +3,7 @@
 The gifts go in chain order: whoever just received gives next, loop by loop (see
 `matching.loops`). Each gift takes six cards (see `RevealKind`), ending with the standings
 once the gift is handed over; an "intro" card comes first and the final "scores"
-ranking last.
+ranking and the fun awards last.
 
 Scoring: everyone starts with `POINTS_START` (their own card). When a giftee is revealed,
 their Santa gets `POINTS_GIFTEE` for a right giftee guess, and every other player
@@ -17,6 +17,8 @@ Never add a function here that returns more than one card.
 """
 
 import sqlite3
+from collections import Counter
+from collections.abc import Callable
 
 from gift_exchange.core.db.connection import transaction
 from gift_exchange.core.db.errors import RevealNotReady
@@ -164,7 +166,7 @@ def _cards(conn: sqlite3.Connection, event: Event) -> list[RevealCard]:
         return game.get((player, target))
 
     gifts = len(assignment)
-    total = 1 + 6 * gifts + 1
+    total = 1 + 6 * gifts + 2
     cards = [RevealCard("intro", 0, total, gifts)]
     score = dict.fromkeys(people, POINTS_START)
 
@@ -214,7 +216,83 @@ def _cards(conn: sqlite3.Connection, event: Event) -> list[RevealCard]:
             add("standings", **base, scores=ranked(gained))
 
     add("scores", scores=ranked({}))
+    first = conn.execute(
+        "SELECT id FROM participants WHERE event_id = ? ORDER BY created_at, id LIMIT 1",
+        (event.id,),
+    ).fetchone()["id"]
+    add("awards", awards=_awards(people, assignment, giftee_guesses, pick, first))
     return cards
+
+
+def _awards(
+    people: dict[int, Participant],
+    assignment: dict[int, int],
+    giftee_guesses: dict[int, int],
+    pick: Callable[[int, int], int | None],
+    first: int,
+) -> tuple[tuple[str, str, str], ...]:
+    """The fun awards for the last card: (title, winner, detail) each.
+
+    An award that doesn't single anyone out (e.g. everyone equally well guessed, or no
+    mix-ups at all) is left out. Tied winners share it.
+    """
+    ids = list(people)
+    others = len(ids) - 1  # who can guess any one nickname
+    awards = []
+
+    def who(group: list[int], most: int = 3) -> str:
+        names = sorted(people[p].name for p in group)
+        if len(names) > most:
+            return f"{len(names)} people"
+        return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " & " + names[-1]
+
+    def nicks(group: list[int]) -> str:
+        if len(group) > 3:
+            return f"{len(group)} nicknames"
+        return ", ".join(f"{people[p].nickname} ({people[p].name})" for p in group)
+
+    right = {t: sum(pick(p, t) == t for p in ids if p != t) for t in ids}
+    low, high = min(right.values()), max(right.values())
+    if low < high:
+        hidden = [t for t in ids if right[t] == low]
+        seen = "nobody saw through it" if low == 0 else f"only {low} of {others} saw through it"
+        awards.append(("🥸 Master of Disguise", nicks(hidden), seen))
+        known = [t for t in ids if right[t] == high]
+        awards.append(("📖 Open Book", nicks(known), f"{high} of {others} guessed right"))
+
+    wrong = [
+        (t, guessed)
+        for p in ids
+        for t in ids
+        if t != p and (guessed := pick(p, t)) is not None and guessed != t
+    ]
+    suspected = Counter(guessed for _, guessed in wrong)
+    if suspected:
+        top = max(suspected.values())
+        winners = [p for p, count in suspected.items() if count == top]
+        times = "once" if top == 1 else f"{top} times"
+        awards.append(("🎭 Most Suspected", who(winners), f"picked {times} for someone else"))
+    mixed = Counter(frozenset(pair) for pair in wrong)
+    if mixed:
+        top = max(mixed.values())
+        pairs = sorted(
+            sorted(people[p].name for p in pair) for pair, n in mixed.items() if n == top
+        )
+        twins = " · ".join(f"{a} & {b}" for a, b in pairs[:2])
+        times = "once" if top == 1 else f"{top} times"
+        awards.append(("👯 Twins", twins, f"mixed up with each other {times}"))
+
+    santas = [p for p in ids if giftee_guesses.get(p) == assignment[p]]
+    knew = f"{len(santas)} of {len(ids)} Santas guessed their giftee"
+    if not santas:
+        intuition = "Nobody 🙈"
+    elif len(santas) == len(ids):
+        intuition = "Everyone! 🎉"
+    else:
+        intuition = who(santas, most=5)
+    awards.append(("🎯 Santa's Intuition", intuition, knew))
+    awards.append(("⏰ Early Bird", people[first].name, "first to sign up"))
+    return tuple(awards)
 
 
 def _sections(event: Event, person: Participant) -> tuple[tuple[tuple[str, str], ...], ...]:

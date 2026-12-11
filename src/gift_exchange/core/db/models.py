@@ -181,11 +181,14 @@ class GameCard:
     is_me: bool
 
 
-RevealKind = Literal["intro", "turn", "guess", "who", "wish", "handover", "standings", "scores"]
+RevealKind = Literal[
+    "intro", "turn", "guess", "who", "wish", "handover", "standings", "scores", "awards"
+]
 """What a party-reveal card shows. Per gift, in order: turn (Santa + giftee's nickname and
 "About you"), guess (Santa's giftee guess), who (the giftee's real name), wish (Santa
 explains the gift, with the giftee's wish answers), handover (say/pose lines), standings
-(the scores so far). The last card, scores, is the final "Best detective" ranking."""
+(the scores so far). Then the final "Best detective" ranking (scores) and, last, the
+fun awards (awards)."""
 
 POINTS_START = 1
 """Points everyone starts with: their own card, always guessed right."""
@@ -220,6 +223,8 @@ class RevealCard:
         giftee_lines: (label, answer) pairs the Santa wrote for their giftee, likewise.
         scores: (rank, name, score, gained) for everyone, best first; ties share a rank.
             `gained` is what this gift's reveal added (standings), 0 on the final card.
+        awards: (title, winner, detail) per award (awards card), e.g. ("🥸 Master of
+            Disguise", "Pebble (Gus)", "only 1 of 8 saw through it").
     """
 
     kind: RevealKind
@@ -239,6 +244,7 @@ class RevealCard:
     santa_lines: tuple[tuple[str, str], ...] = ()
     giftee_lines: tuple[tuple[str, str], ...] = ()
     scores: tuple[tuple[int, str, int, int], ...] = ()
+    awards: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True)

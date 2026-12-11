@@ -200,6 +200,15 @@ def _card(card: db.RevealCard) -> None:
     elif card.kind == "scores":
         ui.label("🕵️ Best detective").classes(huge)
         _ranking(card, show_gained=False)
+    elif card.kind == "awards":
+        ui.label("🏆 Awards").classes(huge)
+        with ui.grid(columns=2).classes("w-full gap-x-10 gap-y-5 text-left"):
+            for title, winner, detail in card.awards:
+                with ui.column().classes("gap-0"):
+                    ui.label(title).classes("text-xl font-semibold text-gray-600")
+                    size = "text-2xl" if len(winner) > 24 else "text-3xl"
+                    ui.label(winner).classes(f"{size} font-bold")
+                    ui.label(detail).classes("text-lg text-gray-500")
 
 
 def _ranking(card: db.RevealCard, show_gained: bool) -> None:
