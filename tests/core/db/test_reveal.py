@@ -63,7 +63,7 @@ def test_sequence_walks_every_gift_in_chain_order(conn: sqlite3.Connection, seed
     assert {c.total for c in cards} == {len(cards)}
     assert cards[0].kind == "intro" and cards[-1].kind == "scores"
     gifts = [c for c in cards if c.gift is not None]
-    per_gift = ["turn", "guess", "who", "standings", "wish", "handover"]
+    per_gift = ["turn", "guess", "who", "wish", "handover", "standings"]
     assert [c.kind for c in gifts] == per_gift * 5
     assert [c.gift for c in gifts] == [g for g in range(1, 6) for _ in per_gift]
     assert len(cards) == 1 + 6 * 5 + 1  # no loop cards
@@ -144,7 +144,6 @@ def test_guesses_and_scores(conn: sqlite3.Connection) -> None:
     cards = walk(conn, event)
     final = cards[-1]
     assert final.kind == "scores"
-    assert final.max_score == q.POINTS_START + q.POINTS_GIFTEE + q.POINTS_GAME * 2 == 6
     by_name = {name: (rank, score) for rank, name, score, _ in final.scores}
     assert by_name["Ann"] == (1, 1 + 3 + 2)  # own card + giftee guess + 2 game picks
     assert by_name["Bob"] == (2, 1)  # own card only

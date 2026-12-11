@@ -1,8 +1,8 @@
 """Party reveal: the organiser walks the room through every gift on a big screen.
 
 The gifts go in chain order: whoever just received gives next, loop by loop (see
-`matching.loops`). Each gift takes six cards (see `RevealKind`), including the standings
-right after the giftee is revealed; an "intro" card comes first and the final "scores"
+`matching.loops`). Each gift takes six cards (see `RevealKind`), ending with the standings
+once the gift is handed over; an "intro" card comes first and the final "scores"
 ranking last.
 
 Scoring: everyone starts with `POINTS_START` (their own card). When a giftee is revealed,
@@ -167,7 +167,6 @@ def _cards(conn: sqlite3.Connection, event: Event) -> list[RevealCard]:
     total = 1 + 6 * gifts + 1
     cards = [RevealCard("intro", 0, total, gifts)]
     score = dict.fromkeys(people, POINTS_START)
-    max_score = POINTS_START + POINTS_GIFTEE + POINTS_GAME * (len(people) - 2)
 
     def add(kind: str, **fields) -> None:
         cards.append(RevealCard(kind, len(cards), total, gifts, **fields))
@@ -209,12 +208,12 @@ def _cards(conn: sqlite3.Connection, event: Event) -> list[RevealCard]:
             gained = {p: POINTS_GIFTEE if p == santa.id else POINTS_GAME for p in right}
             for p, points in gained.items():
                 score[p] += points
-            add("standings", **base, scores=ranked(gained), max_score=max_score)
             add("wish", **base, nickname=giftee.nickname, wish=wish)
             santa_lines, giftee_lines = _lines(event, giftee_reveal, santa_reveal)
             add("handover", **base, santa_lines=santa_lines, giftee_lines=giftee_lines)
+            add("standings", **base, scores=ranked(gained))
 
-    add("scores", scores=ranked({}), max_score=max_score)
+    add("scores", scores=ranked({}))
     return cards
 
 

@@ -208,7 +208,7 @@ def _ranking(card: db.RevealCard, show_gained: bool) -> None:
         for rank, name, score, gained in card.scores:
             with ui.row().classes("w-full items-center no-wrap gap-4 text-2xl"):
                 ui.label(f"{MEDALS.get(rank, f'{rank}.')} {name}").classes("grow text-left")
-                ui.label(f"{score} / {card.max_score}").classes("font-semibold")
+                ui.label(str(score)).classes("font-semibold")
                 if show_gained:
                     ui.label(f"+{gained}" if gained else "").classes(
                         "w-12 text-left text-green-700 font-bold"
