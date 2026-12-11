@@ -45,9 +45,6 @@ def game_started_email(to: str, link: str) -> Email:
     text = (
         "Hi!\n\n"
         "Giftee guesses are locked. Now for round two: guess who's behind every nickname.\n\n"
-        'Everyone\'s "About you" answers are now on the game page under their nickname (no '
-        "names, and never your wish gift or reveal answers). Match each nickname to a real "
-        "name, and you can use a name more than once.\n\n"
         f"Play the guessing game: {link}\n\n"
         "Scores are revealed at the party 🎉\n\n— Santa 🎅"
     )
@@ -56,9 +53,6 @@ def game_started_email(to: str, link: str) -> Email:
         "<p>Hi!</p>"
         "<p>Giftee guesses are locked. Now for round two: guess who's behind every "
         "nickname.</p>"
-        "<p>Everyone's &ldquo;About you&rdquo; answers are now on the game page under their "
-        "nickname (no names, and never your wish gift or reveal answers). Match each "
-        "nickname to a real name, and you can use a name more than once.</p>"
         f'<p><a href="{safe_link}" style="display:inline-block;padding:12px 20px;'
         "background:#b91c1c;color:#fff;border-radius:8px;text-decoration:none;"
         'font-weight:600">Play the guessing game</a></p>'
