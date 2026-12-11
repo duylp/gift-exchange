@@ -20,6 +20,7 @@ from gift_exchange.ui.dbconn import open_db
 from gift_exchange.ui.layout import page_frame
 
 MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
+LONG_LINE = 60  # say/pose answers longer than this are sized by screen height
 
 # The reveal keys must only change the card: stop the browser scrolling the page or
 # pressing a focused button (Space), and drop button focus so the next key isn't
@@ -217,9 +218,16 @@ def _answers(title: str, pairs: tuple[tuple[str, str], ...]) -> None:
 
 
 def _lines(title: str, lines: tuple[tuple[str, str], ...]) -> None:
-    """A heading and its say/pose lines."""
+    """A heading and its say/pose lines.
+
+    Answers over `LONG_LINE` characters (the longest live one is about 400) are sized by
+    screen height instead, so the card fits a 720p TV and stays big on 1080p.
+    """
     ui.label(title).classes("text-4xl font-bold")
     for label, answer in lines:
-        ui.label(f"{label}: “{answer}”" if label == "say" else f"{label}: {answer}").classes(
-            "text-3xl -mt-3"
-        )
+        text = f"{label}: “{answer}”" if label == "say" else f"{label}: {answer}"
+        line = ui.label(text).classes("-mt-3 whitespace-pre-wrap")
+        if len(answer) > LONG_LINE:
+            line.style("font-size: clamp(1.25rem, 2.8vh, 1.875rem); line-height: 1.3")
+        else:
+            line.classes("text-3xl")
