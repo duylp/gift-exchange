@@ -1,3 +1,4 @@
+import json
 import random
 import re
 import sqlite3
@@ -6,9 +7,16 @@ import pytest
 from sqlite_migrate import apply_migrations
 
 from gift_exchange.core import db as q
+from gift_exchange.core.db.models import decode_sections
 from gift_exchange.core.matching import MatchingError, Verdict
 
-QUESTIONS = [q.Section("", ("Hobbies?", "Favourite colour?"))]
+QUESTIONS = q.make_sections(["Hobbies?"], ["Favourite colour?"])
+REVEAL = ["Ho ho!", "Wave", "Thanks!", "Bow"]
+
+
+def answers(about: str, wish: str) -> list[str]:
+    """One answer per QUESTIONS question: about, wish, then the 4 reveal answers."""
+    return [about, wish, *REVEAL]
 
 
 @pytest.fixture
@@ -25,7 +33,7 @@ def event(conn: sqlite3.Connection) -> q.Event:
 
 def signup(conn: sqlite3.Connection, event: q.Event, who: str) -> q.Participant:
     return q.join_event(
-        conn, event.id, f"{who}@example.com", who.title(), f"{who}-nick", ["a", "b"]
+        conn, event.id, f"{who}@example.com", who.title(), f"{who}-nick", answers("a", "b")
     )
 
 
@@ -33,18 +41,17 @@ def signup(conn: sqlite3.Connection, event: q.Event, who: str) -> q.Participant:
 
 
 def test_create_and_get_event(conn: sqlite3.Connection) -> None:
-    e = q.create_event(
-        conn, "xmas-2026", " Xmas ", 30, [q.Section(" About ", (" Hobbies? ", "", "Colour?"))]
-    )
-    assert e.title == "Xmas" and e.questions == ("Hobbies?", "Colour?") and e.is_open
-    assert e.sections == (q.Section("About", ("Hobbies?", "Colour?")),)
+    e = q.create_event(conn, "xmas-2026", " Xmas ", 30, QUESTIONS)
+    assert e.title == "Xmas" and e.is_open
+    assert e.sections == QUESTIONS
+    assert e.questions == ("Hobbies?", "Favourite colour?", *q.REVEAL_QUESTIONS)
     assert q.get_event_by_slug(conn, "xmas-2026") == e
     assert q.list_events(conn) == [e]
 
 
 def test_slug_taken(conn: sqlite3.Connection, event: q.Event) -> None:
     with pytest.raises(q.SlugTaken):
-        q.create_event(conn, "xmas-2026", "Again", 30, [])
+        q.create_event(conn, "xmas-2026", "Again", 30, QUESTIONS)
 
 
 @pytest.mark.parametrize(
@@ -53,7 +60,7 @@ def test_slug_taken(conn: sqlite3.Connection, event: q.Event) -> None:
 )
 def test_invalid_event(conn: sqlite3.Connection, slug: str, title: str, budget: int) -> None:
     with pytest.raises(ValueError):
-        q.create_event(conn, slug, title, budget, [])
+        q.create_event(conn, slug, title, budget, QUESTIONS)
 
 
 def test_update_event_budget_limit(conn: sqlite3.Connection, event: q.Event) -> None:
@@ -66,31 +73,31 @@ def test_event_not_found(conn: sqlite3.Connection) -> None:
     with pytest.raises(q.NotFound):
         q.get_event_by_slug(conn, "nope")
     with pytest.raises(q.NotFound):
-        q.update_event(conn, 999, "T", 30, [])
+        q.update_event(conn, 999, "T", 30, None)
 
 
 def test_update_event_questions_locked_after_signup(
     conn: sqlite3.Connection, event: q.Event
 ) -> None:
-    q.update_event(conn, event.id, "New title", 40, [q.Section("", ("Only one?", "Two?"))])
+    q.update_event(conn, event.id, "New title", 40, q.make_sections(["Only one?"], ["Two?"]))
     signup(conn, event, "ann")
     # Same questions + other changes: fine.
-    e = q.update_event(conn, event.id, "Newer", 50, [q.Section("", ("Only one?", "Two?"))])
+    e = q.update_event(conn, event.id, "Newer", 50, q.make_sections(["Only one?"], ["Two?"]))
     assert (e.title, e.budget) == ("Newer", 50)
     with pytest.raises(q.QuestionsLocked):
-        q.update_event(conn, event.id, "Newer", 50, [q.Section("", ("Changed?", "Two?"))])
+        q.update_event(conn, event.id, "Newer", 50, q.make_sections(["Changed?"], ["Two?"]))
 
 
 def test_event_theme(conn: sqlite3.Connection, event: q.Event) -> None:
     assert event.theme == q.DEFAULT_THEME == "christmas"
-    e = q.create_event(conn, "xmas-2027", "Xmas 2027", 30, [], theme="christmas")
+    e = q.create_event(conn, "xmas-2027", "Xmas 2027", 30, QUESTIONS, theme="christmas")
     assert e.theme == "christmas"
-    assert q.update_event(conn, e.id, "Xmas", 30, []).theme == "christmas"  # None keeps it
-    assert q.update_event(conn, e.id, "Xmas", 30, [], theme="plain").theme == "plain"
+    assert q.update_event(conn, e.id, "Xmas", 30, None).theme == "christmas"  # None keeps it
+    assert q.update_event(conn, e.id, "Xmas", 30, None, theme="plain").theme == "plain"
     with pytest.raises(ValueError, match="theme"):
-        q.create_event(conn, "bad", "Bad", 30, [], theme="nope")
+        q.create_event(conn, "bad", "Bad", 30, QUESTIONS, theme="nope")
     with pytest.raises(ValueError, match="theme"):
-        q.update_event(conn, e.id, "Xmas", 30, [], theme="nope")
+        q.update_event(conn, e.id, "Xmas", 30, None, theme="nope")
 
 
 # --- sign-ups --------------------------------------------------------------------------
@@ -98,12 +105,12 @@ def test_event_theme(conn: sqlite3.Connection, event: q.Event) -> None:
 
 def test_join_normalises_and_returns_participant(conn: sqlite3.Connection, event: q.Event) -> None:
     p = q.join_event(
-        conn, event.id, " Ann@Example.COM ", " Ann Tan ", " Rudolph ", [" ski ", "red"]
+        conn, event.id, " Ann@Example.COM ", " Ann Tan ", " Rudolph ", [" ski ", "red", *REVEAL]
     )
     assert (p.name, p.nickname, p.answers, p.email) == (
         "Ann Tan",
         "Rudolph",
-        ("ski", "red"),
+        ("ski", "red", *REVEAL),
         "ann@example.com",
     )
     assert q.get_participant(conn, event.id, "ANN@example.com") == p
@@ -113,17 +120,17 @@ def test_join_errors(conn: sqlite3.Connection, event: q.Event) -> None:
     ann = signup(conn, event, "ann")
     bob = "bob@example.com"
     with pytest.raises(q.AlreadyJoined):
-        q.join_event(conn, event.id, "ANN@example.com", "Ann", "other", ["a", "b"])
+        q.join_event(conn, event.id, "ANN@example.com", "Ann", "other", answers("a", "b"))
     with pytest.raises(q.NicknameTaken):
-        q.join_event(conn, event.id, bob, "Bob", "ANN-NICK", ["a", "b"])
+        q.join_event(conn, event.id, bob, "Bob", "ANN-NICK", answers("a", "b"))
     with pytest.raises(ValueError, match="answers"):
         q.join_event(conn, event.id, bob, "Bob", "bob", ["only one"])
     with pytest.raises(ValueError, match="name"):
-        q.join_event(conn, event.id, bob, "  ", "bob", ["a", "b"])
+        q.join_event(conn, event.id, bob, "  ", "bob", answers("a", "b"))
     with pytest.raises(ValueError, match="email"):
-        q.join_event(conn, event.id, "not-an-email", "Bob", "bob", ["a", "b"])
+        q.join_event(conn, event.id, "not-an-email", "Bob", "bob", answers("a", "b"))
     with pytest.raises(q.NotFound):
-        q.join_event(conn, 999, bob, "Bob", "bob", ["a", "b"])
+        q.join_event(conn, 999, bob, "Bob", "bob", answers("a", "b"))
     # Failed joins changed nothing.
     assert [p.id for p in q.list_participants(conn, event.id)] == [ann.id]
     assert not conn.in_transaction
@@ -133,29 +140,48 @@ def test_signup_refused_if_questions_changed(conn: sqlite3.Connection, event: q.
     shown = event.sections
     # The organiser reorders the questions while the form is open (allowed: nobody joined).
     q.update_event(
-        conn, event.id, event.title, 30, [q.Section("", ("Favourite colour?", "Hobbies?"))]
+        conn, event.id, event.title, 30, q.make_sections(["Favourite colour?"], ["Hobbies?"])
     )
     with pytest.raises(q.QuestionsChanged):
         q.join_event(
-            conn, event.id, "ann@example.com", "Ann", "ann", ["ski", "red"], shown_sections=shown
+            conn,
+            event.id,
+            "ann@example.com",
+            "Ann",
+            "ann",
+            answers("ski", "red"),
+            shown_sections=shown,
         )
     assert q.list_participants(conn, event.id) == []
     # A form built from the current questions is accepted.
     current = q.get_event(conn, event.id).sections
     p = q.join_event(
-        conn, event.id, "ann@example.com", "Ann", "ann", ["red", "ski"], shown_sections=current
+        conn,
+        event.id,
+        "ann@example.com",
+        "Ann",
+        "ann",
+        answers("red", "ski"),
+        shown_sections=current,
     )
-    assert p.answers == ("red", "ski")
+    assert p.answers == tuple(answers("red", "ski"))
     with pytest.raises(q.QuestionsChanged):
-        q.update_signup(conn, event.id, p.email, "Ann", "ann", ["a", "b"], shown_sections=shown)
+        q.update_signup(
+            conn, event.id, p.email, "Ann", "ann", answers("a", "b"), shown_sections=shown
+        )
 
 
 def test_update_signup(conn: sqlite3.Connection, event: q.Event) -> None:
     ann = signup(conn, event, "ann")
-    p = q.update_signup(conn, event.id, ann.email, "Ann T", "Comet", ["x", "y"])
-    assert (p.id, p.name, p.nickname, p.answers) == (ann.id, "Ann T", "Comet", ("x", "y"))
+    p = q.update_signup(conn, event.id, ann.email, "Ann T", "Comet", answers("x", "y"))
+    assert (p.id, p.name, p.nickname, p.answers) == (
+        ann.id,
+        "Ann T",
+        "Comet",
+        tuple(answers("x", "y")),
+    )
     with pytest.raises(q.NotFound):
-        q.update_signup(conn, event.id, "zed@example.com", "Zed", "zed", ["a", "b"])
+        q.update_signup(conn, event.id, "zed@example.com", "Zed", "zed", answers("a", "b"))
     assert not conn.in_transaction
 
 
@@ -183,7 +209,7 @@ def test_exclusion_errors(conn: sqlite3.Connection, event: q.Event) -> None:
     ann = signup(conn, event, "ann")
     with pytest.raises(ValueError, match="different"):
         q.add_exclusion(conn, event.id, ann.id, ann.id)
-    other = q.create_event(conn, "other", "Other", 10, [q.Section("", ("a?", "b?"))])
+    other = q.create_event(conn, "other", "Other", 10, q.make_sections(["a?"], ["b?"]))
     zed = signup(conn, other, "zed")
     with pytest.raises(ValueError, match="this event"):
         q.add_exclusion(conn, event.id, ann.id, zed.id)
@@ -214,7 +240,10 @@ def test_full_flow(conn: sqlite3.Connection, event: q.Event) -> None:
     for p in people:
         g = q.get_giftee(conn, event.id, p.email)
         assert g is not None and g.nickname != p.nickname and g.budget == 30
-        assert g.clues == (("", (("Hobbies?", "a"), ("Favourite colour?", "b"))),)
+        assert g.clues == (
+            ("About you", (("Hobbies?", "a"),)),
+            ("Your wish gift", (("Favourite colour?", "b"),)),
+        )
         received.append(g.nickname)
     assert sorted(received) == sorted(nicknames)  # everyone receives exactly once
     # The excluded pair never gives to each other.
@@ -230,7 +259,7 @@ def test_after_matching_everything_is_closed(conn: sqlite3.Connection, event: q.
     with pytest.raises(q.EventClosed):
         signup(conn, event, "late")
     with pytest.raises(q.EventClosed):
-        q.update_signup(conn, event.id, a.email, "Ann", "new", ["a", "b"])
+        q.update_signup(conn, event.id, a.email, "Ann", "new", answers("a", "b"))
     with pytest.raises(q.EventClosed):
         q.remove_participant(conn, a.id)
     with pytest.raises(q.EventClosed):
@@ -316,7 +345,7 @@ def test_budget_fixed_after_match_but_title_editable(
 def test_delete_event_is_soft(conn: sqlite3.Connection, event: q.Event) -> None:
     a, b, _ = (signup(conn, event, n) for n in ("ann", "bob", "cat"))
     q.add_exclusion(conn, event.id, a.id, b.id)
-    other = q.create_event(conn, "other", "Other", 10, [q.Section("", ("a?", "b?"))])
+    other = q.create_event(conn, "other", "Other", 10, q.make_sections(["a?"], ["b?"]))
     signup(conn, other, "ann")  # same person in another event
     q.delete_event(conn, event.id)
     # Gone from the app ...
@@ -327,7 +356,7 @@ def test_delete_event_is_soft(conn: sqlite3.Connection, event: q.Event) -> None:
     with pytest.raises(q.NotFound):
         q.update_event(conn, event.id, "T", 30, None)
     with pytest.raises(q.NotFound):
-        q.join_event(conn, event.id, "dan@example.com", "Dan", "dan", ["a", "b"])
+        q.join_event(conn, event.id, "dan@example.com", "Dan", "dan", answers("a", "b"))
     with pytest.raises(q.NotFound):
         q.run_matching(conn, event.id)
     assert q.list_events(conn) == [other]
@@ -336,7 +365,7 @@ def test_delete_event_is_soft(conn: sqlite3.Connection, event: q.Event) -> None:
     assert len(q.list_participants(conn, event.id)) == 3
     assert len(q.list_exclusions(conn, event.id)) == 1
     with pytest.raises(q.SlugTaken, match="deleted"):
-        q.create_event(conn, event.slug, "Again", 30, [])
+        q.create_event(conn, event.slug, "Again", 30, QUESTIONS)
     q.delete_event(conn, event.id)  # already deleted: no-op
     q.delete_event(conn, 999)  # missing: no-op
     conn.execute("UPDATE events SET deleted_at = NULL WHERE id = ?", (event.id,))
@@ -359,8 +388,8 @@ def test_count_participants(conn: sqlite3.Connection, event: q.Event) -> None:
 
 
 def test_list_events_joined_by(conn: sqlite3.Connection, event: q.Event) -> None:
-    other = q.create_event(conn, "other", "Other", 10, [q.Section("", ("a?", "b?"))])
-    q.create_event(conn, "not-joined", "Not joined", 10, [])
+    other = q.create_event(conn, "other", "Other", 10, q.make_sections(["a?"], ["b?"]))
+    q.create_event(conn, "not-joined", "Not joined", 10, QUESTIONS)
     signup(conn, event, "ann")
     signup(conn, other, "ann")
     signup(conn, event, "bob")
@@ -376,34 +405,154 @@ def test_get_event_by_slug_ignores_case(conn: sqlite3.Connection, event: q.Event
     assert q.get_event_by_slug(conn, " Xmas-2026 ").id == event.id
 
 
-def test_sections_cleaned_and_kept_in_order(conn: sqlite3.Connection) -> None:
-    e = q.create_event(
-        conn,
-        "sections",
-        "Sections",
-        30,
-        [
-            q.Section("About you", ("Hobbies?",)),
-            q.Section("Empty", ("", "  ")),  # dropped: no questions left
-            q.Section(" Reveal ", ("Say?", "Pose?"), hidden=True),
-        ],
+def test_make_sections_cleans_and_adds_the_fixed_reveal() -> None:
+    sections = q.make_sections([" Hobbies? ", "", "  ", "Colour?"], ["Size?"])
+    assert sections == (
+        q.Section("about", ("Hobbies?", "Colour?")),
+        q.Section("wish", ("Size?",)),
+        q.Section("reveal", q.REVEAL_QUESTIONS),
     )
-    assert e.sections == (
-        q.Section("About you", ("Hobbies?",)),
-        q.Section("Reveal", ("Say?", "Pose?"), hidden=True),
-    )
-    assert e.questions == ("Hobbies?", "Say?", "Pose?")
-
-
-def test_hidden_sections_never_reach_the_santa(conn: sqlite3.Connection) -> None:
-    sections = [
-        q.Section("About you", ("Hobbies?",)),
-        q.Section("Reveal", ("Say?",), hidden=True),
-        q.Section("The gift", ("Colour?",)),
+    assert [s.title for s in sections] == [
+        "About you",
+        "Your wish gift",
+        "Reveal (hidden from your Santa) 🤫",
     ]
-    event = q.create_event(conn, "hidden", "Hidden", 30, sections)
+    assert [s.hidden for s in sections] == [False, False, True]
+
+
+@pytest.mark.parametrize("about, wish", [([], ["Size?"]), (["Hobbies?"], ["  "])])
+def test_make_sections_needs_about_and_wish_questions(about: list[str], wish: list[str]) -> None:
+    with pytest.raises(ValueError, match="at least one question"):
+        q.make_sections(about, wish)
+
+
+@pytest.mark.parametrize(
+    "sections",
+    [
+        [],
+        list(QUESTIONS[:2]),  # no reveal
+        [QUESTIONS[1], QUESTIONS[0], QUESTIONS[2]],  # out of order
+        [*QUESTIONS[:2], q.Section("reveal", ("Custom?",))],  # reveal isn't fixed
+        [q.Section("about", ("",)), *QUESTIONS[1:]],  # blank question
+    ],
+)
+def test_create_event_refuses_bad_sections(
+    conn: sqlite3.Connection, sections: list[q.Section]
+) -> None:
+    with pytest.raises(ValueError):
+        q.create_event(conn, "bad", "Bad", 30, sections)
+    assert q.list_events(conn) == []
+
+
+# The live xmas-2026 event's layout, stored before sections were fixed (shortened).
+OLD_FORMAT = json.dumps(
+    [
+        {"title": "About you", "questions": ["Zoo animal?", "Tabs open?"], "hidden": False},
+        {"title": "Your wish gift", "questions": ["Colour?"], "hidden": False},
+        {
+            "title": "Reveal (hidden from your Santa)",
+            "questions": list(q.REVEAL_QUESTIONS),
+            "hidden": True,
+        },
+    ]
+)
+
+
+def _old_format_event(conn: sqlite3.Connection) -> q.Event:
+    """An event as older code stored it (written directly, as that code did)."""
+    conn.execute(
+        "INSERT INTO events (slug, title, budget, questions) VALUES ('old', 'Old', 30, ?)",
+        (OLD_FORMAT,),
+    )
+    return q.get_event_by_slug(conn, "old")
+
+
+def test_old_format_reads_as_about_wish_reveal(conn: sqlite3.Connection) -> None:
+    event = _old_format_event(conn)
+    assert event.sections == (
+        q.Section("about", ("Zoo animal?", "Tabs open?")),
+        q.Section("wish", ("Colour?",)),
+        q.Section("reveal", q.REVEAL_QUESTIONS),
+    )
+    assert event.questions[:3] == ("Zoo animal?", "Tabs open?", "Colour?")
+
+
+def test_old_format_event_keeps_working(conn: sqlite3.Connection) -> None:
+    """Sign-up, saving settings, matching and the giftee view all work on an old event."""
+    event = _old_format_event(conn)
     people = [
-        q.join_event(conn, event.id, f"{n}@x.com", n, f"{n}-nick", ["fun", "SECRET", "red"])
+        q.join_event(
+            conn,
+            event.id,
+            f"{n}@x.com",
+            n,
+            f"{n}-nick",
+            ["zebra", "9", "red", "SECRET", "s", "s", "s"],
+            shown_sections=event.sections,
+        )
+        for n in ("ann", "bob", "cat")
+    ]
+    # Saving the settings with the unchanged questions leaves the stored text alone.
+    e = q.update_event(conn, event.id, "Renamed", 30, event.sections)
+    assert e.title == "Renamed"
+    stored = conn.execute("SELECT questions FROM events WHERE id = ?", (event.id,)).fetchone()[0]
+    assert stored == OLD_FORMAT
+    with pytest.raises(q.QuestionsLocked):
+        q.update_event(conn, event.id, "Renamed", 30, q.make_sections(["New?"], ["Colour?"]))
+    q.run_matching(conn, event.id, random.Random(1))
+    g = q.get_giftee(conn, event.id, people[0].email)
+    assert g.clues == (
+        ("About you", (("Zoo animal?", "zebra"), ("Tabs open?", "9"))),
+        ("Your wish gift", (("Colour?", "red"),)),
+    )
+    assert "SECRET" not in repr(g)
+
+
+def test_new_format_also_readable_by_older_code(conn: sqlite3.Connection) -> None:
+    """New events keep the older keys too, so a rolled-back app can still read them."""
+    event = q.create_event(conn, "new", "New", 30, QUESTIONS)
+    stored = conn.execute("SELECT questions FROM events WHERE id = ?", (event.id,)).fetchone()[0]
+    assert [(s["kind"], s["title"], s["hidden"]) for s in json.loads(stored)] == [
+        ("about", "About you", False),
+        ("wish", "Your wish gift", False),
+        ("reveal", "Reveal (hidden from your Santa) 🤫", True),
+    ]
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "[]",
+        json.dumps([{"title": "", "questions": ["a?"], "hidden": False}]),  # one section
+        json.dumps(  # two visible sections, no reveal
+            [{"title": "A", "questions": ["a?"]}, {"title": "B", "questions": ["b?"]}]
+        ),
+        json.dumps(  # hidden section not last
+            [
+                {"title": "A", "questions": ["a?"], "hidden": True},
+                {"title": "B", "questions": ["b?"], "hidden": False},
+                {"title": "C", "questions": ["c?"], "hidden": False},
+            ]
+        ),
+        json.dumps([{"kind": "wish", "questions": ["a?"]}]),
+        json.dumps(  # some sections typed, some not: never guessed by position
+            [
+                {"kind": "wish", "questions": ["a?"], "hidden": False},
+                {"title": "B", "questions": ["b?"], "hidden": False},
+                {"kind": "reveal", "questions": ["c?"], "hidden": True},
+            ]
+        ),
+    ],
+)
+def test_unexpected_stored_sections_are_refused(stored: str) -> None:
+    with pytest.raises(ValueError, match="Unexpected question sections"):
+        decode_sections(stored)
+
+
+def test_reveal_answers_never_reach_the_santa(conn: sqlite3.Connection) -> None:
+    event = q.create_event(conn, "hidden", "Hidden", 30, QUESTIONS)
+    people = [
+        q.join_event(conn, event.id, f"{n}@x.com", n, f"{n}-nick", ["fun", "red", *["SECRET"] * 4])
         for n in ("ann", "bob", "cat")
     ]
     q.run_matching(conn, event.id, random.Random(1))
@@ -411,16 +560,16 @@ def test_hidden_sections_never_reach_the_santa(conn: sqlite3.Connection) -> None
         g = q.get_giftee(conn, event.id, p.email)
         assert g.clues == (
             ("About you", (("Hobbies?", "fun"),)),
-            ("The gift", (("Colour?", "red"),)),
+            ("Your wish gift", (("Favourite colour?", "red"),)),
         )
         assert "SECRET" not in repr(g)
 
 
 def test_pair_answers_splits_by_section() -> None:
-    sections = [q.Section("A", ("1?", "2?")), q.Section("B", ("3?",), hidden=True)]
-    assert q.pair_answers(sections, ["x", "y", "z"]) == [
-        (sections[0], (("1?", "x"), ("2?", "y"))),
-        (sections[1], (("3?", "z"),)),
+    assert q.pair_answers(QUESTIONS, answers("x", "y")) == [
+        (QUESTIONS[0], (("Hobbies?", "x"),)),
+        (QUESTIONS[1], (("Favourite colour?", "y"),)),
+        (QUESTIONS[2], tuple(zip(q.REVEAL_QUESTIONS, REVEAL, strict=True))),
     ]
 
 

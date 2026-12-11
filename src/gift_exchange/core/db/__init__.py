@@ -41,12 +41,17 @@ from gift_exchange.core.db.guesses import (
 from gift_exchange.core.db.matches import event_feasibility, get_giftee, run_matching
 from gift_exchange.core.db.models import (
     DEFAULT_THEME,
+    REVEAL_QUESTIONS,
+    SECTION_KINDS,
+    SECTION_TITLES,
     THEMES,
     Event,
     Giftee,
     GuessOption,
     Participant,
     Section,
+    SectionKind,
+    make_sections,
     pair_answers,
 )
 from gift_exchange.core.db.signups import (
@@ -61,6 +66,9 @@ from gift_exchange.core.db.signups import (
 __all__ = [
     "DEFAULT_THEME",
     "MIGRATIONS_DIR",
+    "REVEAL_QUESTIONS",
+    "SECTION_KINDS",
+    "SECTION_TITLES",
     "THEMES",
     "AlreadyJoined",
     "DbError",
@@ -75,6 +83,7 @@ __all__ = [
     "QuestionsChanged",
     "QuestionsLocked",
     "Section",
+    "SectionKind",
     "SlugTaken",
     "add_exclusion",
     "close_guessing",
@@ -95,6 +104,7 @@ __all__ = [
     "list_events_joined_by",
     "list_exclusions",
     "list_participants",
+    "make_sections",
     "pair_answers",
     "remove_exclusion",
     "remove_participant",

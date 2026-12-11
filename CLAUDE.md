@@ -34,7 +34,8 @@ Nobody can see who got whom in the app, organiser included. Matches aren't encry
 - **Organiser:** a single admin (`ADMIN_EMAILS`) runs every event.
 - **Events:** slug, title, budget (whole S$), clue questions, theme (`christmas` default, or `plain`; styles in `ui/themes.py`). Status `open` → `matched` (final).
 - **Sign-up** (anyone with the link): real name (organiser and reveal only), nickname (shown to their Santa), answers. Editable until matching. Questions lock once anyone joins.
-- **Question sections** (`db.Section`): stored as JSON in `events.questions`; answers are one flat list. A hidden section (reveal prompts) is answered at sign-up but never shown to the Santa.
+- **Question sections** (`db.Section`): every event has exactly three, in order: `about` (About you), `wish` (Your wish gift), `reveal` (never shown to the Santa). Titles come from code (`SECTION_TITLES`). The organiser edits the about and wish questions (no defaults); the reveal questions are fixed (`REVEAL_QUESTIONS`) and copied into each event. Stored as JSON in `events.questions`; answers are one flat list.
+  - Older events stored three untyped sections (only the last hidden): `decode_sections` reads them as about/wish/reveal, and saving unchanged questions keeps the stored text. New events also store `title`/`hidden` so older code can still read them.
 - **Matching** (`core/matching/`): no self, no reciprocal pairs, two-way exclusions.
   - Shuffle-until-valid with an attempt cap: exactly uniform. Never greedy edge-picking (biased, dead-ends).
   - Feasibility, live on the admin page: anyone with < 2 allowed people → impossible (named); everyone with ≥ n/2 allowed → guaranteed (Dirac); couples-only with n ≥ 4 → guaranteed; otherwise "probably impossible" if the cap is hit.

@@ -10,7 +10,6 @@ from gift_exchange.core.db.models import (
     THEMES,
     Event,
     Section,
-    clean_sections,
     encode_sections,
     event_from_row,
 )
@@ -34,8 +33,7 @@ def create_event(
         slug: URL part: lowercase letters, digits and hyphens, e.g. "xmas-2026".
         title: Display title.
         budget: Gift budget in whole S$, 1 to `MAX_BUDGET`.
-        sections: Clue question groups. Text is stripped; blank questions, and sections
-            left with none, are dropped.
+        sections: The about, wish and reveal sections, from `make_sections`.
         theme: Look of the event page, one of `THEMES` (default `DEFAULT_THEME`).
 
     Returns:
@@ -43,7 +41,7 @@ def create_event(
 
     Raises:
         SlugTaken: If another event already uses `slug`.
-        ValueError: If the slug, title, budget or theme is invalid.
+        ValueError: If the slug, title, budget, sections or theme is invalid.
     """
     require(title.strip(), "Title is required.")
     _check_budget(budget)
@@ -51,7 +49,7 @@ def create_event(
     try:
         cur = conn.execute(
             "INSERT INTO events (slug, title, budget, questions, theme) VALUES (?, ?, ?, ?, ?)",
-            (slug, title.strip(), budget, encode_sections(clean_sections(sections)), theme),
+            (slug, title.strip(), budget, encode_sections(sections), theme),
         )
     except sqlite3.IntegrityError as exc:
         if "UNIQUE" in str(exc):
@@ -141,8 +139,9 @@ def update_event(
         event_id: The event.
         title: New title.
         budget: New budget in whole S$, 1 to `MAX_BUDGET`.
-        sections: New sections (cleaned like `create_event`), or None to keep the
-            current ones (always fine, even after people have signed up).
+        sections: New sections (from `make_sections`), or None to keep the current ones.
+            Sections equal to the current ones also keep them as stored (always fine,
+            even after people have signed up).
         theme: New theme, one of `THEMES`; None keeps the current one. Can always change.
 
     Returns:
@@ -153,13 +152,16 @@ def update_event(
         EventClosed: If the budget differs and the event has been matched (Santas may
             already have bought gifts). The title can always change.
         NotFound: If there is no such event.
-        ValueError: If the title, budget or theme is invalid.
+        ValueError: If the title, budget, sections or theme is invalid.
     """
     require(title.strip(), "Title is required.")
     _check_budget(budget)
     if theme is not None:
         _check_theme(theme)
-    questions = None if sections is None else encode_sections(clean_sections(sections))
+    if sections is not None and tuple(sections) == get_event(conn, event_id).sections:
+        # Unchanged: keep the stored text, which may be in the older format.
+        sections = None
+    questions = None if sections is None else encode_sections(sections)
     try:
         cur = conn.execute(
             "UPDATE events SET title = ?, budget = ?, questions = COALESCE(?, questions), "

@@ -282,18 +282,14 @@ def _how_it_works(event: db.Event) -> None:
             "**Keep it secret 🤫** Nobody can see who got whom, not even the organiser. All is "
             "revealed at the party."
         ),
+        "Answers marked 🤫 aren't shown to your Santa; they're saved for the party reveal.",
     ]
-    if any(section.hidden for section in event.sections):
-        steps.append(
-            "Answers marked 🤫 aren't shown to your Santa; they're saved for the party reveal."
-        )
     ui.label("How it works").classes("font-semibold")
     ui.markdown("\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1))).classes("-mt-4")
 
 
 def _section_heading(section: db.Section) -> None:
-    if section.title:
-        ui.label(section.title).classes("font-semibold mt-2")
+    ui.label(section.title).classes("font-semibold mt-2")
     if section.hidden:
         ui.label("🤫 Your Santa won't see these; they're saved for the party reveal.").classes(
             "text-xs text-gray-500 -mt-3"

@@ -223,8 +223,8 @@ def _settings_form(event: db.Event, has_people: bool, reload) -> None:
         if amount is None:
             ui.notify("Budget must be a whole number above 0.", type="warning")
             return
-        new_sections = None if questions_locked else get_sections()  # None: keep them
         try:
+            new_sections = None if questions_locked else get_sections()  # None: keep them
             with open_db() as conn:
                 try:
                     db.update_event(conn, event.id, title.value, amount, new_sections, theme.value)
@@ -446,49 +446,38 @@ def _delete_button(event: db.Event) -> None:
 # --- clue questions ---------------------------------------------------------------------------
 
 
-def _question_editor(initial: Sequence[db.Section]) -> Callable[[], list[db.Section]]:
-    """Editable clue questions, grouped in sections (one box per question).
+def _question_editor(initial: Sequence[db.Section]) -> Callable[[], tuple[db.Section, ...]]:
+    """Editable sign-up questions: the "About you" and "Your wish gift" sections.
 
-    Sections and questions can be added, reordered and removed; Enter in a question adds
-    one below it. A section can be hidden from Santas (kept for the party reveal). The draft
-    lives in a local variable only while the form is open; nothing is saved until the
-    form's own button is pressed.
+    Questions can be added, reordered and removed; Enter in a question adds one below it.
+    The reveal questions are fixed and shown read-only. The draft lives in a local
+    variable only while the form is open; nothing is saved until the form's own button is
+    pressed.
 
     Args:
-        initial: The sections to start with, in order (none → one empty section).
+        initial: The event's sections, or none for a new event (empty sections).
 
     Returns:
-        A function giving the current sections, for the save handler to call (the db
-        layer drops blank questions and empty sections).
+        A function giving the sections to save, for the save handler to call. It raises
+        ValueError (user-safe message) if a section has no questions.
     """
-    sections = [
-        {"title": s.title, "hidden": s.hidden, "questions": list(s.questions)} for s in initial
-    ] or [{"title": "", "hidden": False, "questions": []}]
-    focus: list[tuple[int, int] | None] = [None]  # question box to focus after a refresh
+    draft: dict[str, list[str]] = {"about": [], "wish": []}
+    for section in initial:
+        if section.kind in draft:
+            draft[section.kind] = list(section.questions)
+    focus: list[tuple[str, int] | None] = [None]  # question box to focus after a refresh
 
-    def add_question(si: int, qi: int) -> None:
-        sections[si]["questions"].insert(qi, "")
-        focus[0] = (si, qi)
+    def add_question(kind: str, qi: int) -> None:
+        draft[kind].insert(qi, "")
+        focus[0] = (kind, qi)
         rows.refresh()
 
-    def remove_question(si: int, qi: int) -> None:
-        del sections[si]["questions"][qi]
+    def remove_question(kind: str, qi: int) -> None:
+        del draft[kind][qi]
         rows.refresh()
 
-    def move_question(si: int, qi: int, step: int) -> None:
-        _swap(sections[si]["questions"], qi, qi + step)
-        rows.refresh()
-
-    def add_section() -> None:
-        sections.append({"title": "", "hidden": False, "questions": []})
-        rows.refresh()
-
-    def remove_section(si: int) -> None:
-        del sections[si]
-        rows.refresh()
-
-    def move_section(si: int, step: int) -> None:
-        _swap(sections, si, si + step)
+    def move_question(kind: str, qi: int, step: int) -> None:
+        _swap(draft[kind], qi, qi + step)
         rows.refresh()
 
     ui.label("Clue questions").classes("font-medium")
@@ -499,28 +488,10 @@ def _question_editor(initial: Sequence[db.Section]) -> Callable[[], list[db.Sect
     @ui.refreshable
     def rows() -> None:
         number = 0
-        for si, section in enumerate(sections):
+        for kind in ("about", "wish"):
+            questions = draft[kind]
             with ui.card().classes("w-full gap-2").props("flat bordered"):
-                with ui.row().classes("w-full items-center no-wrap gap-0"):
-                    ui.input(
-                        placeholder="Section title (optional), e.g. About you",
-                        value=section["title"],
-                        on_change=lambda e, s=section: s.__setitem__("title", e.value),
-                    ).props("dense").classes("grow font-semibold")
-                    _move_remove_buttons(
-                        len(sections),
-                        si,
-                        lambda step, si=si: move_section(si, step),
-                        lambda si=si: remove_section(si),
-                        "section",
-                    )
-                ui.switch(
-                    "Hide from Santa (saved for the reveal)",
-                    value=section["hidden"],
-                    on_change=lambda e, s=section: s.__setitem__("hidden", e.value),
-                ).props("dense").classes("text-sm")
-
-                questions = section["questions"]
+                ui.label(db.SECTION_TITLES[kind]).classes("font-semibold")
                 for qi, text in enumerate(questions):
                     number += 1
                     with ui.row().classes("w-full items-center no-wrap gap-0"):
@@ -536,28 +507,39 @@ def _question_editor(initial: Sequence[db.Section]) -> Callable[[], list[db.Sect
                             .classes("grow")
                             .on(
                                 "keydown.enter.prevent",
-                                lambda si=si, qi=qi: add_question(si, qi + 1),
+                                lambda kind=kind, qi=qi: add_question(kind, qi + 1),
                             )
                         )
-                        if focus[0] == (si, qi):
+                        if focus[0] == (kind, qi):
                             box.props("autofocus")
                         _move_remove_buttons(
                             len(questions),
                             qi,
-                            lambda step, si=si, qi=qi: move_question(si, qi, step),
-                            lambda si=si, qi=qi: remove_question(si, qi),
+                            lambda step, kind=kind, qi=qi: move_question(kind, qi, step),
+                            lambda kind=kind, qi=qi: remove_question(kind, qi),
                             "question",
                         )
                 ui.button(
                     "Add question",
                     icon="add",
-                    on_click=lambda si=si, q=questions: add_question(si, len(q)),
+                    on_click=lambda kind=kind, q=questions: add_question(kind, len(q)),
                 ).props("flat dense")
         focus[0] = None
-        ui.button("Add section", icon="playlist_add", on_click=add_section).props("outline dense")
+        with ui.card().classes("w-full gap-1").props("flat bordered"):
+            _reveal_questions(number)
 
     rows()
-    return lambda: [db.Section(s["title"], tuple(s["questions"]), s["hidden"]) for s in sections]
+    return lambda: db.make_sections(draft["about"], draft["wish"])
+
+
+def _reveal_questions(number: int) -> None:
+    """The fixed reveal questions, read-only, numbered on from `number`."""
+    ui.label(db.SECTION_TITLES["reveal"]).classes("font-semibold")
+    ui.label("Fixed for every event. Never shown to the Santa.").classes(
+        "text-xs text-gray-500 -mt-1"
+    )
+    for i, q in enumerate(db.REVEAL_QUESTIONS, number + 1):
+        ui.label(f"{i}. {q}").classes("text-sm")
 
 
 def _move_remove_buttons(count: int, index: int, move, remove, what: str) -> None:
@@ -582,13 +564,9 @@ def _swap(items: list, i: int, j: int) -> None:
 def _question_list(sections: Sequence[db.Section]) -> None:
     """Read-only view of an event's locked questions, by section."""
     ui.label("Clue questions").classes("font-medium")
-    if not sections:
-        ui.label("None.").classes("text-sm text-gray-600")
     number = 0
     for section in sections:
-        if section.title or section.hidden:
-            hidden = " 🤫 hidden from Santa" if section.hidden else ""
-            ui.label(f"{section.title or 'Untitled'}{hidden}").classes("text-sm font-semibold")
+        ui.label(section.title).classes("text-sm font-semibold")
         for q in section.questions:
             number += 1
             ui.label(f"{number}. {q}").classes("text-sm")

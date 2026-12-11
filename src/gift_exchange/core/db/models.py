@@ -4,6 +4,7 @@ import json
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 THEMES = ("christmas", "plain")
 """Theme names an event can use (each is styled in `ui/themes.py`)."""
@@ -11,20 +12,56 @@ DEFAULT_THEME = THEMES[0]
 """Theme for new events, and for pages not tied to one event."""
 
 
+SectionKind = Literal["about", "wish", "reveal"]
+"""Which of the three fixed question sections: who sees the answers depends on it."""
+
+SECTION_KINDS: tuple[SectionKind, ...] = ("about", "wish", "reveal")
+"""Every event has exactly these sections, in this order."""
+
+SECTION_TITLES: dict[SectionKind, str] = {
+    "about": "About you",
+    "wish": "Your wish gift",
+    "reveal": "Reveal (hidden from your Santa) 🤫",
+}
+"""Section headings. They come from here, never from the stored questions."""
+
+REVEAL_QUESTIONS: tuple[str, ...] = (
+    "When your Santa gives you the present, what should they say?",
+    "When your Santa gives you the present, what pose should they do?",
+    "When you give your present, what should your giftee say?",
+    "When you give your present, what pose should your giftee do?",
+)
+"""The fixed questions of the reveal section, for every new event.
+
+Each event stores the questions it asked, so changing these doesn't affect past events.
+"""
+
+
 @dataclass(frozen=True)
 class Section:
-    """A group of clue questions, e.g. "About you", "The gift", "For the reveal".
+    """One of an event's three fixed groups of sign-up questions.
+
+    - about: shown to the Santa as clues.
+    - wish: clues about the gift they'd like, shown to the Santa.
+    - reveal: kept for the party reveal, never shown to the Santa.
 
     Attributes:
-        title: Heading shown above the questions ("" for none).
+        kind: Which section this is, one of `SECTION_KINDS`.
         questions: The questions, in order.
-        hidden: If True, the answers are kept for the party reveal and never shown to the
-            Santa (e.g. "What should your Santa say when handing you the gift?").
     """
 
-    title: str
+    kind: SectionKind
     questions: tuple[str, ...]
-    hidden: bool = False
+
+    @property
+    def title(self) -> str:
+        """The heading shown above the questions."""
+        return SECTION_TITLES[self.kind]
+
+    @property
+    def hidden(self) -> bool:
+        """True if the answers are never shown to the Santa (the reveal section)."""
+        return self.kind == "reveal"
 
 
 @dataclass(frozen=True)
@@ -96,8 +133,8 @@ class Giftee:
 
     Attributes:
         nickname: The giftee's anonymous nickname (never their real name).
-        clues: (section title, ((question, answer), ...)) per visible section, in order.
-            Hidden (reveal-only) sections are left out.
+        clues: (section title, ((question, answer), ...)) for the about and wish
+            sections, in order. The reveal section is left out.
         budget: The event's gift budget in whole S$.
     """
 
@@ -150,29 +187,100 @@ def participant_from_row(row: sqlite3.Row) -> Participant:
 
 
 def decode_sections(text: str) -> tuple[Section, ...]:
-    """Parse the `events.questions` JSON: [{"title", "questions", "hidden"}, ...]."""
+    """Parse the `events.questions` JSON into the three sections.
+
+    Reads both stored formats:
+
+    - Current: [{"kind", "title", "questions", "hidden"}, ...] (see `encode_sections`).
+    - Older (before sections were fixed): [{"title", "questions", "hidden"}, ...] with
+      three sections, only the last hidden. They are about, wish and reveal, in that
+      order. The stored title is ignored.
+
+    Args:
+        text: The stored JSON.
+
+    Returns:
+        The about, wish and reveal sections, with the questions as stored.
+
+    Raises:
+        ValueError: If the sections aren't exactly about, wish and reveal, in order.
+    """
+    items = json.loads(text)
+    if any("kind" in item for item in items):
+        kinds = tuple(item.get("kind") for item in items)  # a missing kind fails below
+    elif [bool(item.get("hidden", False)) for item in items] == [False, False, True]:
+        kinds = SECTION_KINDS
+    else:
+        kinds = None
+    if kinds != SECTION_KINDS:
+        raise ValueError(f"Unexpected question sections in the database: {text[:200]}")
     return tuple(
-        Section(s["title"], tuple(s["questions"]), bool(s.get("hidden", False)))
-        for s in json.loads(text)
+        Section(kind, tuple(item["questions"])) for kind, item in zip(kinds, items, strict=True)
     )
 
 
 def encode_sections(sections: Sequence[Section]) -> str:
-    """The `events.questions` JSON for these sections (see `decode_sections`)."""
+    """The `events.questions` JSON for these sections (see `decode_sections`).
+
+    Also stores each section's title and hidden flag, so older code that knew only
+    those keys can still read events saved by this code.
+
+    Args:
+        sections: The about, wish and reveal sections, from `make_sections`.
+
+    Returns:
+        The JSON text to store.
+
+    Raises:
+        ValueError: If the sections aren't valid (see `make_sections`).
+    """
+    _check_sections(sections)
     return json.dumps(
-        [{"title": s.title, "questions": list(s.questions), "hidden": s.hidden} for s in sections],
+        [
+            {"kind": s.kind, "title": s.title, "questions": list(s.questions), "hidden": s.hidden}
+            for s in sections
+        ],
         ensure_ascii=False,
     )
 
 
-def clean_sections(sections: Sequence[Section]) -> list[Section]:
-    """Strip text, drop blank questions, and drop sections left with no questions."""
-    cleaned = []
+def make_sections(about: Sequence[str], wish: Sequence[str]) -> tuple[Section, ...]:
+    """Build an event's three sections from the organiser's questions.
+
+    Args:
+        about: The "About you" questions.
+        wish: The "Your wish gift" questions.
+
+    Returns:
+        The about, wish and reveal sections, in that order. Questions are stripped and
+        blank ones dropped; the reveal section gets `REVEAL_QUESTIONS`.
+
+    Raises:
+        ValueError: If `about` or `wish` has no question left after cleaning.
+    """
+    sections = (
+        Section("about", _clean_questions(about)),
+        Section("wish", _clean_questions(wish)),
+        Section("reveal", REVEAL_QUESTIONS),
+    )
+    _check_sections(sections)
+    return sections
+
+
+def _clean_questions(questions: Sequence[str]) -> tuple[str, ...]:
+    return tuple(q.strip() for q in questions if q.strip())
+
+
+def _check_sections(sections: Sequence[Section]) -> None:
+    if tuple(s.kind for s in sections) != SECTION_KINDS:
+        raise ValueError("An event needs exactly the about, wish and reveal sections.")
     for s in sections:
-        questions = tuple(q.strip() for q in s.questions if q.strip())
-        if questions:
-            cleaned.append(Section(s.title.strip(), questions, s.hidden))
-    return cleaned
+        if not s.questions:
+            raise ValueError(f'Add at least one question to "{s.title}".')
+        if any(not q or q != q.strip() for q in s.questions):
+            raise ValueError("Questions can't be blank or start or end with spaces.")
+    if sections[2].questions != REVEAL_QUESTIONS:
+        raise ValueError("The reveal questions are fixed.")
 
 
 def pair_answers(
