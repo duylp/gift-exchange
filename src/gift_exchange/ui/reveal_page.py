@@ -194,17 +194,25 @@ def _card(card: db.RevealCard) -> None:
         _lines(f"🎅 {card.santa}, when you hand it over:", card.santa_lines)
         if card.giftee_lines:
             _lines(f"🎁 {card.giftee}, when you receive it:", card.giftee_lines)
-    elif card.kind == "loop":
-        ui.label("🔁 Loop complete!").classes(huge)
-        ui.label(f"{card.next_santa} starts the next loop.").classes("text-3xl")
+    elif card.kind == "standings":
+        ui.label(f"📊 Scores after gift {card.gift} of {card.gifts}").classes(big)
+        _ranking(card, show_gained=True)
     elif card.kind == "scores":
         ui.label("🕵️ Best detective").classes(huge)
-        with ui.column().classes("gap-2 items-stretch min-w-[24rem]"):
-            for rank, name, score in card.scores:
-                with ui.row().classes("w-full justify-between no-wrap text-2xl"):
-                    ui.label(f"{MEDALS.get(rank, f'{rank}.')} {name}").classes("text-left")
-                    ui.label(f"{score} / {card.max_score}").classes("font-semibold")
-        ui.label("That's everyone! 🎉 Merry Christmas!").classes("text-3xl mt-4")
+        _ranking(card, show_gained=False)
+
+
+def _ranking(card: db.RevealCard, show_gained: bool) -> None:
+    """Everyone ranked by score, with medals; optionally what this reveal added."""
+    with ui.column().classes("gap-1 items-stretch min-w-[28rem]"):
+        for rank, name, score, gained in card.scores:
+            with ui.row().classes("w-full items-center no-wrap gap-4 text-2xl"):
+                ui.label(f"{MEDALS.get(rank, f'{rank}.')} {name}").classes("grow text-left")
+                ui.label(f"{score} / {card.max_score}").classes("font-semibold")
+                if show_gained:
+                    ui.label(f"+{gained}" if gained else "").classes(
+                        "w-12 text-left text-green-700 font-bold"
+                    )
 
 
 def _answers(title: str, pairs: tuple[tuple[str, str], ...]) -> None:

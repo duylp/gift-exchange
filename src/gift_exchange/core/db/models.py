@@ -181,10 +181,18 @@ class GameCard:
     is_me: bool
 
 
-RevealKind = Literal["intro", "turn", "guess", "who", "wish", "handover", "loop", "scores"]
+RevealKind = Literal["intro", "turn", "guess", "who", "standings", "wish", "handover", "scores"]
 """What a party-reveal card shows. Per gift, in order: turn (Santa + giftee's nickname and
-"About you"), guess (Santa's giftee guess), who (the giftee's real name), wish (Santa
-explains the gift, with the giftee's wish answers), handover (say/pose lines)."""
+"About you"), guess (Santa's giftee guess), who (the giftee's real name), standings (the
+scores so far), wish (Santa explains the gift, with the giftee's wish answers), handover
+(say/pose lines). The last card, scores, is the final "Best detective" ranking."""
+
+POINTS_START = 1
+"""Points everyone starts with: their own card, always guessed right."""
+POINTS_GIFTEE = 3
+"""Points for a right giftee guess."""
+POINTS_GAME = 1
+"""Points for each other nickname guessed right in the game."""
 
 
 @dataclass(frozen=True)
@@ -210,10 +218,9 @@ class RevealCard:
         santa_lines: (label, answer) pairs the giftee wrote for their Santa: "say"/"pose"
             for the standard reveal questions, else the question text.
         giftee_lines: (label, answer) pairs the Santa wrote for their giftee, likewise.
-        next_santa: Who starts the next loop (loop card).
-        scores: (rank, name, score) for everyone, best first; ties share a rank
-            (scores card).
-        max_score: The best possible score (one per participant).
+        scores: (rank, name, score, gained) for everyone, best first; ties share a rank.
+            `gained` is what this gift's reveal added (standings), 0 on the final card.
+        max_score: The best possible score.
     """
 
     kind: RevealKind
@@ -232,8 +239,7 @@ class RevealCard:
     players: int = 0
     santa_lines: tuple[tuple[str, str], ...] = ()
     giftee_lines: tuple[tuple[str, str], ...] = ()
-    next_santa: str = ""
-    scores: tuple[tuple[int, str, int], ...] = ()
+    scores: tuple[tuple[int, str, int, int], ...] = ()
     max_score: int = 0
 
 

@@ -1,8 +1,14 @@
 """Party reveal: the organiser walks the room through every gift on a big screen.
 
 The gifts go in chain order: whoever just received gives next, loop by loop (see
-`matching.loops`). Each gift takes five cards (see `RevealKind`); a "loop" card sits
-between loops, an "intro" card comes first and the "scores" leaderboard last.
+`matching.loops`). Each gift takes six cards (see `RevealKind`), including the standings
+right after the giftee is revealed; an "intro" card comes first and the final "scores"
+ranking last.
+
+Scoring: everyone starts with `POINTS_START` (their own card). When a giftee is revealed,
+their Santa gets `POINTS_GIFTEE` for a right giftee guess, and every other player
+`POINTS_GAME` for picking them right in the game (a Santa's game pick for their own
+giftee is ignored: the giftee guess counts instead).
 
 Match secrecy: this module is, with `matches.get_giftee`, the only code that reads the
 `matches` table. It works out the whole sequence but only ever returns the one card on
@@ -16,6 +22,9 @@ from gift_exchange.core.db.connection import transaction
 from gift_exchange.core.db.errors import RevealNotReady
 from gift_exchange.core.db.events import get_event
 from gift_exchange.core.db.models import (
+    POINTS_GAME,
+    POINTS_GIFTEE,
+    POINTS_START,
     REVEAL_QUESTIONS,
     Event,
     Participant,
@@ -154,55 +163,58 @@ def _cards(conn: sqlite3.Connection, event: Event) -> list[RevealCard]:
             return giftee_guesses.get(player)
         return game.get((player, target))
 
-    n = len(people)
     gifts = len(assignment)
-    chain = loops(assignment)
-    total = 1 + 5 * gifts + (len(chain) - 1) + 1
+    total = 1 + 6 * gifts + 1
     cards = [RevealCard("intro", 0, total, gifts)]
+    score = dict.fromkeys(people, POINTS_START)
+    max_score = POINTS_START + POINTS_GIFTEE + POINTS_GAME * (len(people) - 2)
 
     def add(kind: str, **fields) -> None:
         cards.append(RevealCard(kind, len(cards), total, gifts, **fields))
 
+    def ranked(gained: dict[int, int]) -> tuple[tuple[int, str, int, int], ...]:
+        order = sorted(people, key=lambda p: (-score[p], people[p].name.casefold()))
+        return tuple(
+            (
+                1 + sum(score[o] > score[p] for o in people),
+                people[p].name,
+                score[p],
+                gained.get(p, 0),
+            )
+            for p in order
+        )
+
     gift = 0
-    for i, loop in enumerate(chain):
+    for loop in loops(assignment):
         for santa_id in loop:
             gift += 1
             santa, giftee = people[santa_id], people[assignment[santa_id]]
             about, wish, giftee_reveal = _sections(event, giftee)
             _, _, santa_reveal = _sections(event, santa)
             guessed = giftee_guesses.get(santa.id)
+            guess = people[guessed].name if guessed in people else None
             base = {"gift": gift, "santa": santa.name, "giftee": giftee.name}
             add("turn", **base, nickname=giftee.nickname, about=about)
-            add(
-                "guess",
-                **base,
-                nickname=giftee.nickname,
-                guess=people[guessed].name if guessed in people else None,
-            )
+            add("guess", **base, nickname=giftee.nickname, guess=guess)
             right = [p for p in people if p != giftee.id and pick(p, giftee.id) == giftee.id]
             add(
                 "who",
                 **base,
                 nickname=giftee.nickname,
-                guess=people[guessed].name if guessed in people else None,
+                guess=guess,
                 guess_right=guessed == giftee.id,
                 players_right=len(right),
-                players=n - 1,
+                players=len(people) - 1,
             )
+            gained = {p: POINTS_GIFTEE if p == santa.id else POINTS_GAME for p in right}
+            for p, points in gained.items():
+                score[p] += points
+            add("standings", **base, scores=ranked(gained), max_score=max_score)
             add("wish", **base, nickname=giftee.nickname, wish=wish)
             santa_lines, giftee_lines = _lines(event, giftee_reveal, santa_reveal)
             add("handover", **base, santa_lines=santa_lines, giftee_lines=giftee_lines)
-        if i + 1 < len(chain):
-            add("loop", next_santa=people[chain[i + 1][0]].name)
 
-    scores = sorted(
-        ((sum(pick(p, t) == t for t in people), people[p].name) for p in people),
-        key=lambda s: (-s[0], s[1].casefold()),
-    )
-    ranked = tuple(
-        (1 + sum(other > score for other, _ in scores), name, score) for score, name in scores
-    )
-    add("scores", scores=ranked, max_score=n)
+    add("scores", scores=ranked({}), max_score=max_score)
     return cards
 
 

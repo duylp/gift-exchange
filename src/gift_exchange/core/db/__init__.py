@@ -53,6 +53,9 @@ from gift_exchange.core.db.guesses import (
 from gift_exchange.core.db.matches import event_feasibility, get_giftee, run_matching
 from gift_exchange.core.db.models import (
     DEFAULT_THEME,
+    POINTS_GAME,
+    POINTS_GIFTEE,
+    POINTS_START,
     REVEAL_QUESTIONS,
     SECTION_KINDS,
     SECTION_TITLES,
@@ -87,6 +90,9 @@ from gift_exchange.core.db.signups import (
 __all__ = [
     "DEFAULT_THEME",
     "MIGRATIONS_DIR",
+    "POINTS_GAME",
+    "POINTS_GIFTEE",
+    "POINTS_START",
     "REVEAL_QUESTIONS",
     "SECTION_KINDS",
     "SECTION_TITLES",
