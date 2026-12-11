@@ -8,7 +8,7 @@ A web app for running Secret Santa gift exchanges with a group of friends.
 
 ## Match secrecy (most important rule)
 Nobody can see who got whom in the app, organiser included. Matches aren't encrypted in the DB: server access or `SECRET_KEY` (forging a login) could reveal them, so it's an honour system.
-- `core/db/matches.py:get_giftee` is the only code that reads `matches` (a test enforces it). `run_matching` returns only a count. Never add a query that lists matches.
+- Only `core/db/matches.py:get_giftee` and the party reveal (`core/db/reveal.py`) read `matches` (a test enforces it). The reveal works out the whole sequence but returns one card at a time, only after **Close game** and **Start reveal**. `run_matching` returns only a count. Never add a query that lists matches anywhere else, and never return more than the one current reveal card.
 - The admin may also be a participant, so admin pages never show nicknames (nickname → name would reveal their giftee; `tests/test_admin_secrecy.py`).
 - Nothing may hint at matches: no stored seed, no "is my guess right?" check before the reveal.
 
@@ -42,20 +42,21 @@ Nobody can see who got whom in the app, organiser included. Matches aren't encry
   - Takes an `rng`: seeded in tests, `random.SystemRandom` in production.
 - **Giftee guesses** (`core/db/guesses.py`): after matching, each Santa picks which participant (real names, everyone but themselves) is behind their giftee's nickname. Changeable until the admin presses **Close guesses** (final). Only the guesser sees their guess; the admin sees a count. Any other participant is accepted and correctness is never checked, so guesses can't probe the matches.
 - **Guessing game** (`core/db/game.py`, `/e/<slug>/game`): opens when the admin presses **Close guesses**, which also emails every participant the same impersonal message linking the event page (`game_started_email`, sent one by one ~0.6 s apart for Resend's rate limit; failures are listed to the admin, not retried), locks at **Close game** (final, just before the reveal). Everyone sees every participant's nickname with their "About you" answers only (A–Z by nickname) and picks a real name for each; any name, themselves included, any number of times; blanks allowed. Their own card is locked and always counts as right (not stored); their giftee's card shows their locked giftee guess (the page finds it via `get_giftee`). One Save for the whole game. Nothing checks picks before the reveal; the admin sees only a count. Core can't refuse a game pick for the giftee (that needs `matches`), so reveal scoring must ignore it and use the giftee guess. Participant IDs never reach the browser (dropdowns send positions).
+- **Party reveal** (`core/db/reveal.py`): after **Close game**, the admin presses **Start reveal** (confirm: it shows who got whom). Chain order: whoever just received gives next, loop by loop (`matching.loops`, from the lowest participant id); a "loop complete" card between loops. Per gift, five cards: Santa's turn + giftee's nickname and About you → Santa's giftee guess → giftee's real name, right/wrong, how many guessed them right → Santa explains the gift, with the giftee's wish answers → handover (giftee's reveal answers 1–2: what the Santa says/poses; Santa's 3–4: what the giftee says/poses). Ends with the leaderboard: everyone ranked by score out of n (own card + giftee guess + game picks; a game pick for your own giftee is ignored), ties share a rank. The step lives in the DB, so a reload keeps the place.
 
 ## Pages
 - Every page builds inside `ui/layout.py:page_frame()`.
 - **Home** `/` (`ui/pages.py`): login form, or the events this email joined plus an Organiser section for admins. Never lists events the person hasn't joined.
 - **Event** `/e/<slug>` (`ui/event_page.py`): state worked out from the DB on every load: login / sign-up / "you're in" (edit with `?edit=true`) / giftee + guess card / closed. Shows only a participant count publicly, plus "How it works". After any change it navigates to itself.
 - **Game** `/e/<slug>/game` (`ui/game_page.py`): the guessing game; linked from a banner at the top of the event page once giftee guesses are closed. Saving stays on the page (with a leave warning while unsaved).
-- **Admin** `/admin`, `/admin/e/<slug>` (`ui/admin_page.py`): events, create form, settings, people, exclusions, feasibility, run matching, guess count + Close guesses, game count + Close game, delete (open events only).
+- **Admin** `/admin`, `/admin/e/<slug>` (`ui/admin_page.py`): events, create form, settings, people, exclusions, feasibility, run matching, guess count + Close guesses, game count + Close game, link to the reveal, delete (open events only).
+- **Reveal** `/admin/e/<slug>/reveal` (`ui/reveal_page.py`, admins only): the party reveal for a laptop on the TV. Shows nicknames and pairs on purpose, so it's kept out of `admin_page.py`. Back/Next buttons, ←/→, Space, Page Up/Down (presenter clickers); Restart with a confirm.
 
 ## Roadmap
-- **Next (stretch):** big-screen party reveal: organiser clicks through pairs, with say-this prompts from the reveal section, giftee-guess and game scoring.
 - **Later:** anonymous Santa↔giftee chat, wishlist, copy questions from last year, auto last-year exclusions, R2 backups, CI.
 
 ## Data model
-Schema in `src/gift_exchange/core/db/migrations/`. Tables: events, participants, exclusions, matches, guesses, game_guesses.
+Schema in `src/gift_exchange/core/db/migrations/`. Tables: events, participants, exclusions, matches, guesses, game_guesses. `events.reveal_step` is the reveal card on screen (NULL before it starts).
 - After matching, DB triggers block joins, sign-up edits, exclusion and budget changes, and deleting participants or the event. Title and theme stay editable.
 - Deleting an event is a soft delete (`events.deleted_at`): every query ignores it, nothing is erased, and the slug stays taken. Restore by hand.
 - Same-event integrity via composite FKs `(event_id, participant id)`; exclusions are stored once per pair with `a_id < b_id`.

@@ -24,7 +24,7 @@ from gift_exchange.ui.session import current_admin, current_email
 from gift_exchange.ui.themes import theme_options
 
 
-def _guard(request: Request) -> RedirectResponse | None:
+def admin_guard(request: Request) -> RedirectResponse | None:
     """Redirect away unless the visitor is a logged-in organiser."""
     if current_email(request) is None:
         return RedirectResponse(login_url(request.url.path), 303)
@@ -46,7 +46,7 @@ def admin_home(request: Request) -> RedirectResponse | None:
     Returns:
         A redirect if the visitor isn't a logged-in organiser, otherwise None.
     """
-    if redirect := _guard(request):
+    if redirect := admin_guard(request):
         return redirect
     with open_db() as conn:
         events = db.list_events(conn)
@@ -135,7 +135,7 @@ def admin_event(slug: str, request: Request) -> RedirectResponse | None:
     Returns:
         A redirect if the visitor isn't a logged-in organiser, otherwise None.
     """
-    if redirect := _guard(request):
+    if redirect := admin_guard(request):
         return redirect
     with open_db() as conn:
         try:
@@ -263,7 +263,7 @@ def _people_list(event: db.Event, people: list[db.Participant], reload) -> None:
             if event.is_open:
 
                 async def remove(p: db.Participant = person) -> None:
-                    if not await _confirm(
+                    if not await confirm(
                         f"Remove {p.name}? Their sign-up and exclusions are deleted.",
                         "Remove",
                         danger=True,
@@ -368,7 +368,7 @@ def _draw(
 
     async def run() -> None:
         plural = "" if exclusions == 1 else "s"
-        if not await _confirm(
+        if not await confirm(
             f"{people} people, {exclusions} exclusion{plural}. Draw now? Everyone will see "
             "their giftee, and sign-ups, answers and exclusions can't change after this.",
             "Draw now",
@@ -410,7 +410,7 @@ def _guesses(event: db.Event, guessed: int, emails: list[str], reload) -> None:
         return
 
     async def close() -> None:
-        if not await _confirm(
+        if not await confirm(
             f"Close guessing? {guessed} of {people} have guessed. Nobody can guess or "
             "change their guess after this. The guessing game opens and everyone gets an "
             "email about it.",
@@ -446,7 +446,7 @@ def _guesses(event: db.Event, guessed: int, emails: list[str], reload) -> None:
 
 def _delete_button(event: db.Event) -> None:
     async def delete() -> None:
-        if not await _confirm(
+        if not await confirm(
             f"Delete “{event.title}”? Its page and sign-ups disappear from the app "
             "(they're kept in the database and can be restored there).",
             "Delete",
@@ -474,10 +474,17 @@ def _game(event: db.Event, players: int, people: int, reload) -> None:
         local_date_label("🔒 Game closed on {date}.", event.game_closed_at).classes(
             "text-sm text-gray-500"
         )
+        _section("Party reveal")
+        ui.link("Open the reveal screen →", f"/admin/e/{event.slug}/reveal").classes(
+            "text-lg font-semibold"
+        )
+        ui.label("Shows who got whom, one gift at a time. Put it on the big screen.").classes(
+            "text-xs text-gray-500 -mt-2"
+        )
         return
 
     async def close() -> None:
-        if not await _confirm(
+        if not await confirm(
             f"Close the guessing game? {players} of {people} have picked a name. Nobody can "
             "change their game guesses after this.",
             "Close game",
@@ -629,7 +636,7 @@ def _question_list(sections: Sequence[db.Section]) -> None:
 # --- helpers ---------------------------------------------------------------------------------
 
 
-async def _confirm(message: str, ok_label: str, danger: bool = False) -> bool:
+async def confirm(message: str, ok_label: str, danger: bool = False) -> bool:
     """Ask yes/no in a dialog (documented ui.dialog submit pattern).
 
     Args:
